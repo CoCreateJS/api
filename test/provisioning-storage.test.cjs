@@ -8,7 +8,7 @@ const { URL } = require('node:url');
 const source = fs.readFileSync(require.resolve('../src/server.js'), 'utf8')
     .replace(/^import \{ URL \} from 'node:url';$/m, '')
     .replace(/import \{[\s\S]*?\} from '@cocreate\/utils';/, '')
-    .replace(/^import \{ astAsync \} from '@cocreate\/ast\/server';$/m, '')
+    .replace(/^import \{ evaluateAsync \} from '@cocreate\/evaluate\/server';$/m, '')
     .replace(/export async function/g, 'async function')
     .replace(/export default \{[\s\S]*?\};/, '');
 const dependencies = Promise.all([
@@ -20,7 +20,7 @@ const dependencies = Promise.all([
 ]);
 
 async function setup({ index = 0, storage, storageError } = {}) {
-    const [{ astAsync }, { objectToSearchParams }, { searchParamsToObject }, endpoints, startup] = await dependencies;
+    const [{ evaluateAsync }, { objectToSearchParams }, { searchParamsToObject }, endpoints, startup] = await dependencies;
     const definitions = endpoints.default.object.filter(record => record.name === 'create-instance');
     const endpoint = definitions[index];
     let currentStorage = storage;
@@ -30,7 +30,7 @@ async function setup({ index = 0, storage, storageError } = {}) {
     const context = vm.createContext({
         Buffer, URL, AbortController, setTimeout, clearTimeout,
         console: { log() {}, warn() {}, error() {} },
-        objectToSearchParams, searchParamsToObject, astAsync, kms: {},
+        objectToSearchParams, searchParamsToObject, evaluateAsync, kms: {},
         fetch: async (url, options) => {
             const body = options.body?.startsWith('{')
                 ? JSON.parse(options.body)

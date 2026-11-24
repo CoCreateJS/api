@@ -21,7 +21,7 @@
  */
 
 import { URL } from 'node:url';
-import { astAsync } from '@cocreate/ast/server';
+import { evaluateAsync } from '@cocreate/evaluate/server';
 import { kms } from '@cocreate/kms/server';
 import {
     objectToSearchParams,
@@ -290,7 +290,7 @@ export async function send(data, parentContext = null) {
         delete request.data;
         request.data = requestData;
 
-        request = await astAsync({
+        request = await evaluateAsync({
             executeAST: request,
             // `$data` is the caller's original API envelope. Endpoint records
             // map from it while provider fields remain top-level variables.
@@ -433,7 +433,7 @@ export async function webhook(req, res) {
             config: apiConfig
         };
 
-        const result = await astAsync({
+        const result = await evaluateAsync({
             executeAST: webhookConfig,
             sandbox: createSandbox(context)
         });
