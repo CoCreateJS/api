@@ -8,11 +8,11 @@ const { URL } = require('node:url');
 const source = fs.readFileSync(require.resolve('../src/server.js'), 'utf8')
     .replace(/^import \{ URL \} from 'node:url';$/m, '')
     .replace(/import \{[\s\S]*?\} from '@cocreate\/utils';/, '')
-    .replace(/^import \{ evaluateAsync \} from '@cocreate\/evaluate\/server';$/m, '')
+    .replace(/^import \{ evaluateAsync \} from '@cocreate\/evaluate';$/m, '')
     .replace(/export async function/g, 'async function')
     .replace(/export default \{[\s\S]*?\};/, '');
 const dependencies = Promise.all([
-    import('../../ast/src/server.js'),
+    import('../../evaluate/src/server.js'),
     import('../../CoCreate-utils/src/modules/objectToSearchParams.js'),
     import('../../CoCreate-utils/src/modules/searchParamsToObject.js'),
     import('../../../app/src/apps/endpoints/config/data.js'),

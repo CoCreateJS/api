@@ -21,7 +21,7 @@
  */
 
 import { URL } from 'node:url';
-import { evaluateAsync } from '@cocreate/evaluate/server';
+import { evaluateAsync } from '@cocreate/evaluate';
 import { kms } from '@cocreate/kms/server';
 import {
     objectToSearchParams,
