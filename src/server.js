@@ -24,12 +24,13 @@ import { URL } from 'node:url';
 import { evaluateAsync } from '@cocreate/evaluate';
 import { kms } from '@cocreate/kms/server';
 import {
+    documentSelector,
     objectToSearchParams,
     searchParamsToObject
 } from '@cocreate/utils';
 
 let server = null;
-let crud = null;
+let db = null;
 
 function sendToServer(data) {
     const envelope = { ...data };
@@ -47,14 +48,14 @@ const API = {
  *
  * @async
  * @param {Object} Server - Core server instance containing CRUD and, later, a socket manager on workers.
- * @param {Object} Server.crud - Database CRUD service operator.
+ * @param {Object} Server.db - Database CRUD service operator.
  * @returns {Promise<Object>} Exported API interface.
  * @public
  * @environment server
  */
 export async function init(Server) {
     server = Server;
-    crud = server.crud;
+    db = server.db;
 
     return API;
 }
@@ -98,7 +99,7 @@ function createTenantProxy(target, orgId, host) {
  * @param {Object} [context.event] - Webhook or inbound trigger event data.
  * @param {Object} [context.request] - Incoming HTTP request object.
  * @param {Object} [context.response] - Outgoing HTTP response object.
- * @param {Object} [context.crud] - Database service interface instance.
+ * @param {Object} [context.db] - Database service interface instance.
  * @param {Object} [context.socket] - Socket service proxy.
  * @param {string} [context.key] - Provider key/credential string.
  * @param {Object} [context.config] - Full provider API configuration object.
@@ -110,7 +111,7 @@ function createTenantProxy(target, orgId, host) {
  */
 function createSandbox(context) {
     const isPlatformOrg = server?.organization_id && (context.organization_id === server.organization_id);
-    const secureCrud = createTenantProxy(context.crud, context.organization_id, context.host);
+    const secureDb = createTenantProxy({ execute: request => context.db.execute(request) }, context.organization_id, context.host);
     const secureSocket = createTenantProxy({ send: payload => server.send(payload) }, context.organization_id, context.host);
 
     const sandbox = {
@@ -125,11 +126,14 @@ function createSandbox(context) {
         response: context.response,
         header: context.request?.headers || context.header || {},
         searchParams: context.searchParams,
+        documentSelector,
         objectToSearchParams,
         searchParamsToObject,
         Buffer,
 
-        crud: secureCrud,
+        // Keep the DB service tenant-scoped for AST expressions using `$db.execute`.
+        $db: secureDb,
+        crud: { send: secureDb.execute },
         socket: secureSocket,
         kms,
 
@@ -217,9 +221,9 @@ export async function send(data, parentContext = null) {
 
         // Every endpoint value can identify a reusable endpoint configuration.
         // When no matching name exists, the value itself becomes the API path.
-        if (endpoint && apiConfig._id) {
+        if (endpoint && apiConfig.uuid) {
             const endpointFilter = {
-                api_id: apiConfig._id,
+                api_id: { $in: [apiConfig.uuid, apiConfig._id].filter(Boolean) },
                 name: endpoint,
                 enabled: true
             };
@@ -238,7 +242,7 @@ export async function send(data, parentContext = null) {
                 }
             };
 
-            const endpointResponse = await crud.send(endpointQuery);
+            const endpointResponse = await db.execute(endpointQuery);
             endpointConfig = endpointResponse?.object?.[0] || {};
         }
 
@@ -248,7 +252,7 @@ export async function send(data, parentContext = null) {
             event: parentContext?.event || {},
             organization_id: orgId,
             host,
-            crud: parentContext?.crud || crud,
+            db: parentContext?.db || db,
             socket: parentContext?.socket || socket,
             key: apiConfig.key,
             config: apiConfig
@@ -378,7 +382,7 @@ export async function webhook(req, res) {
 
         let organization;
         try {
-            organization = await crud.getOrganization({ host: hostname });
+            organization = await server.db.getOrganization({ host: hostname });
         } catch {
             res.writeHead(404, { "Content-Type": "application/json" });
             return res.end(JSON.stringify({ error: "Organization mapping not found" }));
@@ -389,7 +393,7 @@ export async function webhook(req, res) {
         const webhookQuery = {
             method: 'object.read',
             array: 'webhooks',
-            organization_id: organization._id,
+            organization_id: organization.uuid,
             host: hostname,
             filter: {
                 query: { path: webhookPath, enabled: true },
@@ -397,7 +401,7 @@ export async function webhook(req, res) {
             }
         };
 
-        const webhookResponse = await crud.send(webhookQuery);
+        const webhookResponse = await db.execute(webhookQuery);
         const webhookConfig = webhookResponse?.object?.[0];
 
         if (!webhookConfig) {
@@ -407,13 +411,13 @@ export async function webhook(req, res) {
 
         let apiConfig = {};
         if (webhookConfig.api_id) {
-            const apiResponse = await crud.send({
+            const apiResponse = await db.execute({
                 method: 'object.read',
                 array: 'apis',
-                organization_id: organization._id,
+                organization_id: organization.uuid,
                 host: hostname,
                 filter: {
-                    query: { _id: webhookConfig.api_id, enabled: true },
+                    query: { ...documentSelector(webhookConfig.api_id), enabled: true },
                     limit: 1
                 }
             });
@@ -426,8 +430,8 @@ export async function webhook(req, res) {
             searchParams: searchParamsToObject(urlObject.searchParams),
             host: hostname,
             organization,
-            organization_id: organization._id,
-            crud,
+            organization_id: organization.uuid,
+            db,
             socket,
             key: apiConfig.key,
             config: apiConfig
@@ -561,9 +565,9 @@ export async function getApiConfig(data, name) {
     let { organization_id: orgId, host } = data || {};
 
     if (!orgId) {
-        const organization = await crud.getOrganization(data);
+        const organization = await server.db.getOrganization(data);
         if (organization?.error) throw new Error(organization.error);
-        orgId = organization._id;
+        orgId = organization.uuid;
     }
 
     const query = {
@@ -577,7 +581,7 @@ export async function getApiConfig(data, name) {
         }
     };
 
-    const response = await crud.send(query);
+    const response = await db.execute(query);
     const apiConfig = response?.object?.[0];
 
     if (!apiConfig) {

@@ -47,7 +47,7 @@ async function setup({ index = 0, storage, storageError } = {}) {
     vm.runInContext(source, context);
     await context.init({
         organization_id: 'platform',
-        crud: { send: async query => {
+        db: { execute: async query => {
             lookups.push(query);
             if (query.array === 'endpoints') {
                 if (query.filter.query.name === 'create-instance') return { object: [endpoint] };

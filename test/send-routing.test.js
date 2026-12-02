@@ -4,7 +4,7 @@ import { init, send } from '../src/server.js';
 
 test('API responses and errors enter server.send instead of raw socket delivery', async t => {
     const sent = [];
-    await init({ organization_id: 'platform', crud: {},
+    await init({ organization_id: 'platform', db: {},
         send: data => { sent.push(data); return data; },
         socket: { send() { assert.fail('API must use server.send'); } } });
     t.mock.method(globalThis, 'fetch', async () => new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }));
@@ -27,8 +27,8 @@ test('API responses and errors enter server.send instead of raw socket delivery'
 test('API AST socket operators retain tenant scope while entering server.send', async () => {
     const sent = [];
     await init({ organization_id: 'platform',
-        crud: { send: async request => ({ object: request.array === 'apis'
-            ? [{ _id: 'provider', url: 'https://example.test' }]
+        db: { execute: async request => ({ object: request.array === 'apis'
+            ? [{ uuid: 'provider', url: 'https://example.test' }]
             : [{ resolved: true, data: { '$socket.send': { method: 'notification', organization_id: 'forged', host: 'forged' } } }] }) },
         send: data => { sent.push({ ...data }); return data; },
         socket: { send() { assert.fail('AST must use server.send'); } } });
