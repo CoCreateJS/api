@@ -32,7 +32,7 @@ For complete API references, integration guides, webhook configuration, and usag
 
 * **Abstract Syntax Tree (AST) Micro-Operators:** Evaluates functional configuration contexts inline, supporting expressive syntax tags (like `$data`, `$event`, `$actions`, and `$request`) along with custom business logic operators.
 * **Declarative Client Interface:** Configures complete request and response cycles using HTML5 attributes, assembling payloads from form fields and mapping results back into the document without provider-specific code.
-* **Tenant Environmental Isolation Firewall:** Guarantees cryptographic data partitioning by intercepting execution matrices and forcefully injecting bound `organization_id` and verified `host` values into core operations.
+* **Tenant Environmental Isolation Firewall:** Guarantees cryptographic data partitioning by intercepting execution matrices and forcefully injecting bound `organizationId` and verified `host` values into core operations.
 * **Real-Time WebSocket Integration Matrix:** Seamlessly hooks into live server networks (`socket`), listening for incoming `api` and `endpoint` actions and streaming real-time operational state payloads directly back to the client.
 * **Dual Outbound Execution Vectors:** Wire-speeds native, pre-constructed HTTP payloads instantly, or dynamically builds custom multi-step outbound integrations by resolving runtime metadata against persistence layers.
 * **Cryptographic Signatures & JWT Orchestration:** Features native, low-latency hooks to generate JSON Web Tokens (`$jwt`) using HMAC-SHA256, alongside timing-attack-safe webhook signature verification (`verifySignature`).
@@ -245,7 +245,7 @@ import apiGateway from '@cocreate/api';
 
 // The method identifies the provider credentials, and the endpoint resolves the data model
 const payload = {
-  organization_id: "64b9a32e18f21bc56789abcd",
+  organizationId: "64b9a32e18f21bc56789abcd",
   method: "stripe",
   endpoint: "POST /v1/customers",
   stripe: {
@@ -291,7 +291,7 @@ const result = await apiGateway.executeApi(payload);
 ## How it Works
 
 1. **Bootstrap & Event Binding:** During `init()`, the module hooks directly into the server's WebSocket framework (`socket`), capturing incoming `api` and `endpoint` event signals to route them to the execution handler.
-2. **Context and Firewall Initialization:** For every outbound execution, the engine evaluates the parameters against a parent context firewall. Security profiles match inbound connections against verified socket bounds, locking `organization_id` and `host` configurations.
+2. **Context and Firewall Initialization:** For every outbound execution, the engine evaluates the parameters against a parent context firewall. Security profiles match inbound connections against verified socket bounds, locking `organizationId` and `host` configurations.
 3. **Macro Configuration Resolving:** The engine sends queries through the CRUD synchronization layer to match configuration files against stored endpoints or active integration details inside the database collection.
 4. **AST Matrix Processing:** The router recursively scans headers, parameters, and bodies via `processOperators()`. Found strings matching active variables (such as `$` prefixes) are securely compiled in the isolated `NativeSandbox` environment.
 5. **Outbound Network Fetching:** The system builds the request profile, forcefully sets content headers, maps an `AbortController` timeout circuit breaker (15-second cutoff), and executes the request using the runtime's native `fetch` implementation.
@@ -307,7 +307,7 @@ The API engine relies on flat, declarative payload objects passed through the ex
 
 | Field Element | Type | Role |
 | --- | --- | --- |
-| `organization_id` | `String` | **Required.** Targets the tenant profile used to resolve integrations and credentials. |
+| `organizationId` | `String` | **Required.** Targets the tenant profile used to resolve integrations and credentials. |
 | `method` | `String` | **Required.** Provider identity (for example `"stripe"`). |
 | `endpoint` | `String` | **Required.** HTTP method and route used to locate the configured endpoint (for example `"POST /v1/customers"`). |
 | `[providerName]` | `Object` | Provider-specific input object (for example `stripe`) that is processed through the AST engine. |
@@ -321,7 +321,7 @@ The API engine creates an execution context for every request.
 | `data` | `Object` | Input payload supplied to the execution pipeline. |
 | `event` | `Object` | Parsed webhook request body. |
 | `actions` | `Array` | Results accumulated from previous workflow steps. |
-| `organization_id` | `String` | Tenant identifier. |
+| `organizationId` | `String` | Tenant identifier. |
 | `host` | `String` | Verified tenant host used for isolation. |
 | `crud` / `socket` | `Object` | References to the CRUD layer and WebSocket manager. |
 

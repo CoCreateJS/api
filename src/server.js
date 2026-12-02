@@ -61,7 +61,7 @@ export async function init(Server) {
 }
 
 /**
- * Creates a Proxy firewall wrapper to automatically inject multi-tenant scope parameters (`organization_id` and `host`) into target method invocations.
+ * Creates a Proxy firewall wrapper to automatically inject multi-tenant scope parameters (`organizationId` and `host`) into target method invocations.
  *
  * @param {Object} target - Target service instance to proxy.
  * @param {string} orgId - Multi-tenant organization identifier.
@@ -78,9 +78,9 @@ function createTenantProxy(target, orgId, host) {
             if (typeof original === 'function') {
                 return function (...args) {
                     if (args.length === 0) {
-                        args.push({ organization_id: orgId, host });
+                        args.push({ organizationId: orgId, host });
                     } else if (typeof args[0] === 'object' && args[0] !== null) {
-                        args[0].organization_id = orgId;
+                        args[0].organizationId = orgId;
                         args[0].host = host;
                     }
                     return original.apply(targetObj, args);
@@ -103,16 +103,16 @@ function createTenantProxy(target, orgId, host) {
  * @param {Object} [context.socket] - Socket service proxy.
  * @param {string} [context.key] - Provider key/credential string.
  * @param {Object} [context.config] - Full provider API configuration object.
- * @param {string} context.organization_id - Target multi-tenant organization ID.
+ * @param {string} context.organizationId - Target multi-tenant organization ID.
  * @param {string} context.host - Target host domain.
  * @returns {Object} Secure AST execution sandbox object containing firewalled utilities.
  * @private
  * @environment server
  */
 function createSandbox(context) {
-    const isPlatformOrg = server?.organization_id && (context.organization_id === server.organization_id);
-    const secureDb = createTenantProxy({ execute: request => context.db.execute(request) }, context.organization_id, context.host);
-    const secureSocket = createTenantProxy({ send: payload => server.send(payload) }, context.organization_id, context.host);
+    const isPlatformOrg = server?.organizationId && (context.organizationId === server.organizationId);
+    const secureDb = createTenantProxy({ execute: request => context.db.execute(request) }, context.organizationId, context.host);
+    const secureSocket = createTenantProxy({ send: payload => server.send(payload) }, context.organizationId, context.host);
 
     const sandbox = {
         // Provider fields are configuration variables. For example, a
@@ -139,7 +139,7 @@ function createSandbox(context) {
 
         key: context.key,
         config: context.config,
-        organization_id: context.organization_id,
+        organizationId: context.organizationId,
         host: context.host,
 
         api: {
@@ -190,7 +190,7 @@ function createSandbox(context) {
  * @param {Object} [data.searchParams] - Query parameters appended to the request URL.
  * @param {Object} [data.headers] - Custom HTTP header directives.
  * @param {number} [data.timeout=15000] - Request timeout in milliseconds.
- * @param {string} [data.organization_id] - Multi-tenant organization identifier.
+ * @param {string} [data.organizationId] - Multi-tenant organization identifier.
  * @param {string} [data.host] - Target host domain.
  * @param {Object|null} [parentContext=null] - Outer sandbox execution context when nested.
  * @returns {Promise<Object>} The mutated execution envelope, with response content assigned to `data.data`.
@@ -201,7 +201,7 @@ function createSandbox(context) {
 export async function send(data, parentContext = null) {
     try {
         const socket = server?.socket;
-        const orgId = parentContext?.organization_id || data.organization_id;
+        const orgId = parentContext?.organizationId || data.organizationId;
         const host = parentContext?.host || data.host;
 
         const apiName = data.api?.trim() || "";
@@ -210,7 +210,7 @@ export async function send(data, parentContext = null) {
             ? data.url.trim()
             : data.url || "";
         const apiConfig = apiName
-            ? await getApiConfig({ organization_id: orgId, host }, apiName)
+            ? await getApiConfig({ organizationId: orgId, host }, apiName)
             : {};
 
         if (!endpoint && !payloadUrl && !apiConfig.endpoint && !apiConfig.url) {
@@ -234,7 +234,7 @@ export async function send(data, parentContext = null) {
             const endpointQuery = {
                 method: 'db.object.read',
                 array: 'endpoints',
-                organization_id: orgId,
+                organizationId: orgId,
                 host,
                 filter: {
                     query: endpointFilter,
@@ -250,7 +250,7 @@ export async function send(data, parentContext = null) {
             ...(parentContext || {}),
             payload: data,
             event: parentContext?.event || {},
-            organization_id: orgId,
+            organizationId: orgId,
             host,
             db: parentContext?.db || db,
             socket: parentContext?.socket || socket,
@@ -393,7 +393,7 @@ export async function webhook(req, res) {
         const webhookQuery = {
             method: 'db.object.read',
             array: 'webhooks',
-            organization_id: organization.uuid,
+            organizationId: organization.uuid,
             host: hostname,
             filter: {
                 query: { path: webhookPath, enabled: true },
@@ -414,7 +414,7 @@ export async function webhook(req, res) {
             const apiResponse = await db.execute({
                 method: 'db.object.read',
                 array: 'apis',
-                organization_id: organization.uuid,
+                organizationId: organization.uuid,
                 host: hostname,
                 filter: {
                     query: { ...documentSelector(webhookConfig.api_id), enabled: true },
@@ -430,7 +430,7 @@ export async function webhook(req, res) {
             searchParams: searchParamsToObject(urlObject.searchParams),
             host: hostname,
             organization,
-            organization_id: organization.uuid,
+            organizationId: organization.uuid,
             db,
             socket,
             key: apiConfig.key,
@@ -553,7 +553,7 @@ async function parseResponseData(response) {
  *
  * @async
  * @param {Object} data - Context object containing search criteria.
- * @param {string} [data.organization_id] - Target organization ID (resolves via hostname if absent).
+ * @param {string} [data.organizationId] - Target organization ID (resolves via hostname if absent).
  * @param {string} [data.host] - Target host domain.
  * @param {string} name - API provider identifier (e.g., 'stripe', 'openai', 'twilio').
  * @returns {Promise<Object>} Standardized API configuration object containing key, url, and headers.
@@ -562,7 +562,7 @@ async function parseResponseData(response) {
  * @environment server
  */
 export async function getApiConfig(data, name) {
-    let { organization_id: orgId, host } = data || {};
+    let { organizationId: orgId, host } = data || {};
 
     if (!orgId) {
         const organization = await server.db.getOrganization(data);
@@ -573,7 +573,7 @@ export async function getApiConfig(data, name) {
     const query = {
         method: 'db.object.read',
         array: 'apis',
-        organization_id: orgId,
+        organizationId: orgId,
         host,
         filter: {
             query: { name, enabled: true },

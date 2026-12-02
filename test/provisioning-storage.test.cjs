@@ -46,7 +46,7 @@ async function setup({ index = 0, storage, storageError } = {}) {
     });
     vm.runInContext(source, context);
     await context.init({
-        organization_id: 'platform',
+        organizationId: 'platform',
         db: { execute: async query => {
             lookups.push(query);
             if (query.array === 'endpoints') {
@@ -58,13 +58,13 @@ async function setup({ index = 0, storage, storageError } = {}) {
             }
             assert.equal(query.array, 'apis');
             if (query.filter.query._id) {
-                assert.equal(query.organization_id, 'platform');
+                assert.equal(query.organizationId, 'platform');
                 assert.equal(query.filter.query.type, 'storage');
                 assert.equal(query.filter.query.enabled, true);
                 assert.equal(query.filter.limit, 1);
                 if (storageError) return { error: [storageError] };
                 const found = currentStorage?._id === query.filter.query._id &&
-                    currentStorage.enabled === true && currentStorage.organization_id === query.organization_id;
+                    currentStorage.enabled === true && currentStorage.organizationId === query.organizationId;
                 // Model a projected CRUD record that retains its internal ID.
                 // The endpoint must pass it through without further reshaping.
                 returnedStorage = found ? Object.fromEntries(Object.entries(currentStorage)
@@ -88,7 +88,7 @@ async function setup({ index = 0, storage, storageError } = {}) {
             };
             const result = await context.send({
                 api: 'test-cloud', endpoint: 'create-instance', method: endpoint.method,
-                organization_id: 'platform', host: 'platform.example.com', region: 'example', data: original
+                organizationId: 'platform', host: 'platform.example.com', region: 'example', data: original
             });
             assert.equal(original.storage, data.storage ?? 'storage-id');
             return result;
@@ -116,7 +116,7 @@ function readBootstrap(requests) {
 }
 
 const record = {
-    _id: 'storage-id', organization_id: 'platform', name: 'primary', provider: 'mongodb',
+    _id: 'storage-id', organizationId: 'platform', name: 'primary', provider: 'mongodb',
     type: 'storage', enabled: true, connectionString: 'mongodb://example/platform'
 };
 
@@ -126,7 +126,7 @@ for (let index = 0; index < 8; index++) {
         await fixture.run();
         assert.deepEqual(readBootstrap(fixture.requests), fixture.returnedStorage);
         assert.equal(fixture.returnedStorage.connectionString, record.connectionString);
-        assert.equal(fixture.returnedStorage.organization_id, undefined);
+        assert.equal(fixture.returnedStorage.organizationId, undefined);
         assert.equal(fixture.returnedStorage.enabled, undefined);
         assert.equal(fixture.lookups.filter(query => query.filter?.query?.type === 'storage').length, 1);
     });
@@ -166,8 +166,8 @@ for (const id of [undefined, '', '   ', { name: 'embedded-credentials' }]) {
     });
 }
 
-for (const unavailable of [null, { ...record, enabled: false }, { ...record, organization_id: 'another-org' }]) {
-    test(`unavailable storage ${unavailable?.organization_id || 'missing'} stops before any cloud call`, async () => {
+for (const unavailable of [null, { ...record, enabled: false }, { ...record, organizationId: 'another-org' }]) {
+    test(`unavailable storage ${unavailable?.organizationId || 'missing'} stops before any cloud call`, async () => {
         const fixture = await setup({ storage: unavailable });
         await assert.rejects(fixture.run(), /storage API record is unavailable/);
         assert.equal(fixture.requests.length, 0);
