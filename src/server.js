@@ -232,7 +232,7 @@ export async function send(data, parentContext = null) {
             }
 
             const endpointQuery = {
-                method: 'object.read',
+                method: 'db.object.read',
                 array: 'endpoints',
                 organization_id: orgId,
                 host,
@@ -391,7 +391,7 @@ export async function webhook(req, res) {
         const webhookPath = urlObject.pathname.replace(/^\/webhooks\//, "");
 
         const webhookQuery = {
-            method: 'object.read',
+            method: 'db.object.read',
             array: 'webhooks',
             organization_id: organization.uuid,
             host: hostname,
@@ -412,7 +412,7 @@ export async function webhook(req, res) {
         let apiConfig = {};
         if (webhookConfig.api_id) {
             const apiResponse = await db.execute({
-                method: 'object.read',
+                method: 'db.object.read',
                 array: 'apis',
                 organization_id: organization.uuid,
                 host: hostname,
@@ -571,7 +571,7 @@ export async function getApiConfig(data, name) {
     }
 
     const query = {
-        method: 'object.read',
+        method: 'db.object.read',
         array: 'apis',
         organization_id: orgId,
         host,
