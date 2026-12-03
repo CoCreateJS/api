@@ -86,8 +86,8 @@ async function setup({ index = 0, storage, storageError } = {}) {
                 startupScript: startup.default.object[0].config.startupScript,
                 ...data
             };
-            const result = await context.send({
-                api: 'test-cloud', endpoint: 'create-instance', method: endpoint.method,
+            const result = await context.execute({
+                execute: 'api.test-cloud', endpoint: 'create-instance', method: endpoint.method,
                 organizationId: 'platform', host: 'platform.example.com', region: 'example', data: original
             });
             assert.equal(original.storage, data.storage ?? 'storage-id');

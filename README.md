@@ -211,7 +211,7 @@ const data = await api.getData({
 await api.send({ name: "stripe", method: "customers.create", data });
 ```
 
-`send()` transmits over the CoCreate socket as `provider.method` with the payload under the provider key, awaiting the correlated response before mapping it back into the document.
+`send()` transmits an envelope with `execute: "api.stripe"` over CoCreate Socket. The provider endpoint and HTTP verb remain in `endpoint` and `method`; the correlated response is mapped back into the document.
 
 ### Custom Handlers
 
