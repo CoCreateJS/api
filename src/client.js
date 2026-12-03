@@ -243,7 +243,7 @@ const CoCreateApi = {
 			!Array.isArray(object.data);
 		const data = isDataObject ? { ...object.data } : object.data;
 		const request = {
-			api: object.name,
+			execute: `api.${object.name}`,
 			method: object.method,
 			endpoint: object.endpoint,
 			data,

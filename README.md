@@ -193,7 +193,7 @@ Calling `init()` without arguments scans the document for `[api]` and `[module]`
 ```javascript
 api.request({
 	name: "stripe",
-	method: "customers.create",
+	endpoint: "customers.create",
 	form: document.querySelector("#billing"),
 	type: "action"
 });
@@ -204,11 +204,11 @@ api.request({
 ```javascript
 const data = await api.getData({
 	name: "stripe",
-	method: "customers.create",
+	endpoint: "customers.create",
 	form: document.querySelector("#billing")
 });
 
-await api.send({ name: "stripe", method: "customers.create", data });
+await api.send({ name: "stripe", endpoint: "customers.create", method: "post", data });
 ```
 
 `send()` transmits an envelope with `execute: "api.stripe"` over CoCreate Socket. The provider endpoint and HTTP verb remain in `endpoint` and `method`; the correlated response is mapped back into the document.
@@ -362,6 +362,6 @@ This software is dual-licensed under the GNU Affero General Public License versi
 - **Commercial Use:** Commercial users must obtain a commercial license. Commercial licenses are available when signing up for an API key through the CoCreate platform.
 ## HTTP entrance
 
-Inbound API payloads use the central Cluster HTTP transport, which resolves organization scope and authorizes before calling `server.api.send`. The API service retains `webhook(req, res)` for its dedicated inbound webhook contract.
+Inbound API payloads use the central Cluster HTTP transport, which resolves organization scope and authorizes before calling `server.api.send`. API request envelopes use `execute: "api.<provider>"`, `method` for the provider HTTP verb, and `endpoint` for the provider endpoint. The API service retains `webhook(req, res)` for its dedicated inbound webhook contract.
 
-`send()` remains the execution API used by trusted internal calls and socket dispatch, where socket authorization already occurs. The existing webhook AST owns provider signature verification.
+The client `send()` method is the CoCreate Socket transport entry. The server `execute()` method resolves and executes the configured provider request. The existing webhook AST owns provider signature verification.

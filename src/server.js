@@ -60,130 +60,46 @@ export async function init(Server) {
     return API;
 }
 
-/**
- * Creates a Proxy firewall wrapper to automatically inject multi-tenant scope parameters (`organizationId` and `host`) into target method invocations.
- *
- * @param {Object} target - Target service instance to proxy.
- * @param {string} orgId - Multi-tenant organization identifier.
- * @param {string} host - Host domain identifier.
- * @returns {Proxy|undefined} Proxied target service with auto-injected tenant parameters, or undefined if target is falsy.
- * @private
- * @environment server
- */
-function createTenantProxy(target, orgId, host) {
-    if (!target) return undefined;
-    return new Proxy(target, {
-        get(targetObj, prop) {
-            const original = targetObj[prop];
-            if (typeof original === 'function') {
-                return function (...args) {
-                    if (args.length === 0) {
-                        args.push({ organizationId: orgId, host });
-                    } else if (typeof args[0] === 'object' && args[0] !== null) {
-                        args[0].organizationId = orgId;
-                        args[0].host = host;
-                    }
-                    return original.apply(targetObj, args);
-                };
-            }
-            return original;
-        }
-    });
-}
-
-/**
- * Constructs an isolated execution sandbox enforcing multi-tenant isolation via proxy firewalls for AST operations.
- *
- * @param {Object} context - Raw execution context.
- * @param {Object} [context.payload] - Execution payload data object.
- * @param {Object} [context.event] - Webhook or inbound trigger event data.
- * @param {Object} [context.request] - Incoming HTTP request object.
- * @param {Object} [context.response] - Outgoing HTTP response object.
- * @param {Object} [context.db] - Database service interface instance.
- * @param {Object} [context.socket] - Socket service proxy.
- * @param {string} [context.key] - Provider key/credential string.
- * @param {Object} [context.config] - Full provider API configuration object.
- * @param {string} context.organizationId - Target multi-tenant organization ID.
- * @param {string} context.host - Target host domain.
- * @returns {Object} Secure AST execution sandbox object containing firewalled utilities.
- * @private
- * @environment server
- */
-function createSandbox(context) {
-    const isPlatformOrg = server?.organizationId && (context.organizationId === server.organizationId);
-    const secureDb = createTenantProxy({ execute: request => context.db.execute(request) }, context.organizationId, context.host);
-    const secureSocket = createTenantProxy({ send: payload => server.send(payload) }, context.organizationId, context.host);
-
-    const sandbox = {
-        // Provider fields are configuration variables. For example, a
-        // provider record containing `token` exposes `$token` to its AST
-        // expressions. Trusted runtime bindings below remain authoritative.
-        ...(context.config || {}),
-        payload: context.payload,
-        data: context.data || context.payload,
+function createEvaluationPayload(context) {
+    const payload = {
+        ...(context.payload && typeof context.payload === "object" ? context.payload : {})
+    };
+    const runtimeValues = {
         event: context.event,
         request: context.request,
         response: context.response,
         header: context.request?.headers || context.header || {},
         searchParams: context.searchParams,
+        organization: context.organization,
+        organizationId: context.organizationId,
+        host: context.host,
+        key: context.key,
+        config: context.config
+    };
+    for (const [key, value] of Object.entries(runtimeValues)) {
+        if (value !== undefined) payload[key] = value;
+    }
+    return payload;
+}
+
+function createAdditionalBindings(config) {
+    return {
+        ...(config || {}),
         documentSelector,
         objectToSearchParams,
         searchParamsToObject,
         Buffer,
-
-        // Keep the DB service tenant-scoped for AST expressions using `$db.execute`.
-        $db: secureDb,
-        crud: { send: secureDb.execute },
-        socket: secureSocket,
-        kms,
-
-        key: context.key,
-        config: context.config,
-        organizationId: context.organizationId,
-        host: context.host,
-
-        api: {
-            /**
-             *
- * @public
- * @environment server
- */
-            send: (apiData) => send(apiData, context)
-        }
+        kms
     };
-
-    // Preserve privileged runtime bindings even when an evaluated record has
-    // ordinary fields with the same names (for example api: "stripe"). The AST
-    // resolver prefers the dollar-prefixed binding for operators such as
-    // $api.send, while output fields may continue using their natural names.
-    Object.assign(sandbox, {
-        $payload: sandbox.payload,
-        $data: sandbox.data,
-        $event: sandbox.event,
-        $request: sandbox.request,
-        $response: sandbox.response,
-        $header: sandbox.header,
-        $crud: sandbox.crud,
-        $socket: sandbox.socket,
-        $kms: sandbox.kms,
-        $config: sandbox.config,
-        $api: sandbox.api
-    });
-
-    if (isPlatformOrg) {
-        sandbox.server = server;
-    }
-
-    return sandbox;
 }
 
 /**
- * Resolves endpoint definitions, executes AST macro actions, or dispatches outgoing HTTP requests.
+ * Resolves endpoint definitions, executes AST macros, and sends provider HTTP requests.
  *
  * @async
- * @param {Object} data - Execution directive payload.
+ * @param {Object} data - API execution envelope.
+ * @param {string} data.execute - Provider operation, such as `api.stripe`.
  * @param {string} [data.url] - Optional pre-formatted target HTTP endpoint URL (Direct Execution Path).
- * @param {string} [data.api] - API configuration name (e.g., 'stripe-test').
  * @param {string} [data.method] - HTTP method (e.g., 'post'). A matched endpoint configuration may override it.
  * @param {string} [data.endpoint] - Stored endpoint name (e.g., 'create-customer') or direct API path (e.g., '/v1/customers').
  * @param {*} [data.data] - Request content passed to the external API.
@@ -192,7 +108,7 @@ function createSandbox(context) {
  * @param {number} [data.timeout=15000] - Request timeout in milliseconds.
  * @param {string} [data.organizationId] - Multi-tenant organization identifier.
  * @param {string} [data.host] - Target host domain.
- * @param {Object|null} [parentContext=null] - Outer sandbox execution context when nested.
+ * @param {Object|null} [parentContext=null] - Parent evaluation payload context when nested.
  * @returns {Promise<Object>} The mutated execution envelope, with response content assigned to `data.data`.
  * @throws {Error} If required directives are missing, provider configuration is invalid, or HTTP dispatch fails.
  * @public
@@ -200,11 +116,14 @@ function createSandbox(context) {
  */
 export async function send(data, parentContext = null) {
     try {
-        const socket = server?.socket;
         const orgId = parentContext?.organizationId || data.organizationId;
         const host = parentContext?.host || data.host;
 
-        const apiName = data.api?.trim() || "";
+        const operation = typeof data.execute === "string" ? data.execute.trim() : "";
+        const apiName = operation.startsWith("api.") ? operation.slice(4).trim() : "";
+        if (!apiName) {
+            throw new Error("API execution requires an execute operation in the form 'api.<provider>'.");
+        }
         const endpoint = data.endpoint?.trim() || "";
         const payloadUrl = typeof data.url === "string"
             ? data.url.trim()
@@ -252,8 +171,6 @@ export async function send(data, parentContext = null) {
             event: parentContext?.event || {},
             organizationId: orgId,
             host,
-            db: parentContext?.db || db,
-            socket: parentContext?.socket || socket,
             key: apiConfig.key,
             config: apiConfig
         };
@@ -296,9 +213,8 @@ export async function send(data, parentContext = null) {
 
         request = await evaluateAsync({
             executeAST: request,
-            // `$data` is the caller's original API envelope. Endpoint records
-            // map from it while provider fields remain top-level variables.
-            sandbox: createSandbox(apiContext)
+            payload: createEvaluationPayload(apiContext),
+            sandbox: createAdditionalBindings(apiContext.config)
         });
 
         if (request.resolved) {
@@ -376,7 +292,6 @@ export async function send(data, parentContext = null) {
  */
 export async function webhook(req, res) {
     try {
-        const socket = server?.socket;
         const urlObject = new URL(`http://${req.headers.host}${req.url}`);
         const hostname = urlObject.hostname;
 
@@ -425,21 +340,21 @@ export async function webhook(req, res) {
         }
 
         const context = {
+            payload: { data: req.body },
             request: req,
             response: res,
             searchParams: searchParamsToObject(urlObject.searchParams),
             host: hostname,
             organization,
             organizationId: organization.uuid,
-            db,
-            socket,
             key: apiConfig.key,
             config: apiConfig
         };
 
         const result = await evaluateAsync({
             executeAST: webhookConfig,
-            sandbox: createSandbox(context)
+            payload: createEvaluationPayload(context),
+            sandbox: createAdditionalBindings(context.config)
         });
 
         if (res && !res.writableEnded) {
