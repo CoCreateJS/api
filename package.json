@@ -56,7 +56,7 @@
     "@cocreate/element-prototype": "^2.0.2",
     "@cocreate/render": "^2.0.2",
     "@cocreate/utils": "^2.0.3",
-    "@cocreate/socket": "^3.0.1",
+    "@cocreate/socket": "^4.0.0",
     "@cocreate/kms": "^1.1.0"
   },
   "devDependencies": {

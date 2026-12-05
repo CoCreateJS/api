@@ -154,11 +154,15 @@ Available trigger types are `action`, `input`, `onload`, `nodeObserver`, and `at
 
 Fields are collected from the nearest ancestor `form`, or from the document when the element is not inside one, so several independent integrations can coexist on one page. Elements inside a `[template]` are skipped, keeping templates out of live payloads.
 
-An `endpoint` attribute selects the configured route, and a `query` attribute marks the request as a query.
+The provider action names a configured endpoint. Supplying the provider's `-method` attribute selects direct execution; the action then names the path.
 
 ```html
-<input stripe="customers.create" endpoint="POST /v1/customers" hidden />
+<input stripe="customers.create" hidden />
+<input stripe="customers" stripe-method="post" hidden />
 ```
+
+These produce `api.stripe.customers.create` (configured endpoint) and
+`api.stripe.customers` with `method: "post"` (direct `POST /customers`).
 
 ### Render Errors
 
@@ -208,10 +212,12 @@ const data = await api.getData({
 	form: document.querySelector("#billing")
 });
 
-await api.send({ name: "stripe", endpoint: "customers.create", method: "post", data });
+await api.send({ name: "stripe", endpoint: "customers.create", data });
 ```
 
-`send()` transmits an envelope with `execute: "api.stripe"` over CoCreate Socket. The provider endpoint and HTTP verb remain in `endpoint` and `method`; the correlated response is mapped back into the document.
+`send()` puts the provider in the second execute segment and the endpoint in the remaining segments. Without `method`, those segments name the configured endpoint. With `method`, they encode a direct HTTP path. The correlated response remains under the provider property (`stripe`).
+
+For direct API calls, provide an HTTP method and path through the client endpoint option, for example `api.send({ name: "stripe", endpoint: "/customers", method: "post", data })`. The client serializes the path into `execute` and does not send a separate `endpoint` envelope field.
 
 ### Custom Handlers
 
@@ -243,11 +249,10 @@ Execute complex third-party outbound macro operations using unified integration 
 ```javascript
 import apiGateway from '@cocreate/api';
 
-// The method identifies the provider credentials, and the endpoint resolves the data model
 const payload = {
+  execute: "api.stripe.v1.customers",
   organizationId: "64b9a32e18f21bc56789abcd",
-  method: "stripe",
-  endpoint: "POST /v1/customers",
+  method: "post",
   stripe: {
     email: "$data.userEmail",
     metadata: {
@@ -257,8 +262,15 @@ const payload = {
   userEmail: "developer@CoCreateJS.com"
 };
 
-const result = await apiGateway.executeApi(payload);
+const result = await apiGateway.send(payload);
 ```
+
+For a configured endpoint, omit `method` and use its exact name in `execute`,
+for example `api.stripe.customers.create`. Endpoint names with multiple dot
+segments are joined exactly. Direct path segments are separated by dots in
+`execute`; percent-encode literal dots as `%2E` and other special characters
+within a path segment. For example, `/files/report.json` is
+`api.stripe.files.report%2Ejson` with `method: "get"`.
 
 ---
 
@@ -274,7 +286,8 @@ const result = await apiGateway.executeApi(payload);
 | `name-event="types"` | Trigger types that perform a request: `action`, `input`, `onload`, `nodeObserver`, `attributeObserver`. Defaults to `action`. |
 | `name-request="false"` | Excludes the element from the outbound payload, making it response-only. |
 | `name-response="false"` | Excludes the element from response mapping, making it request-only. |
-| `endpoint="METHOD /route"` | Sets the endpoint resolved by the gateway. |
+| `name-endpoint="endpoint.name"` | Selects a configured endpoint name on the client; it is serialized into `execute`, not sent as an envelope field. |
+| `name-method="post"` | Selects direct execution and supplies the HTTP method; path segments come from the provider action. |
 | `query` | Flags the request as a query. |
 | `template_id="id"` | Renders the response through the matching template instead of setting a value. |
 | `actions="name.method"` | Triggers the request, and participates in action chains. |
@@ -308,8 +321,8 @@ The API engine relies on flat, declarative payload objects passed through the ex
 | Field Element | Type | Role |
 | --- | --- | --- |
 | `organizationId` | `String` | **Required.** Targets the tenant profile used to resolve integrations and credentials. |
-| `method` | `String` | **Required.** Provider identity (for example `"stripe"`). |
-| `endpoint` | `String` | **Required.** HTTP method and route used to locate the configured endpoint (for example `"POST /v1/customers"`). |
+| `execute` | `String` | **Required.** `api.<provider>.<endpoint>`; with `method`, remaining segments encode a direct path. |
+| `method` | `String` | Required for direct execution; validated as a supported HTTP method. Omit it for configured endpoint lookup. |
 | `[providerName]` | `Object` | Provider-specific input object (for example `stripe`) that is processed through the AST engine. |
 
 ### Context Engine Parameter Schema
@@ -362,6 +375,6 @@ This software is dual-licensed under the GNU Affero General Public License versi
 - **Commercial Use:** Commercial users must obtain a commercial license. Commercial licenses are available when signing up for an API key through the CoCreate platform.
 ## HTTP entrance
 
-Inbound API payloads use the central Cluster HTTP transport, which resolves organization scope and authorizes before calling `server.api.send`. API request envelopes use `execute: "api.<provider>"`, `method` for the provider HTTP verb, and `endpoint` for the provider endpoint. The API service retains `webhook(req, res)` for its dedicated inbound webhook contract.
+Inbound API payloads use the central Cluster HTTP transport, which resolves organization scope and authorizes before calling `server.api.send`. API request envelopes use `execute: "api.<provider>.<endpoint>"`, put provider input and result under `<provider>`, and use `method` only for direct paths. Configured endpoints are authorized by their endpoint name; direct requests require an explicit `$direct` authorization branch because they bypass endpoint records. Responses set `success` and preserve request correlation and envelope metadata. Provider names that collide with reserved envelope properties are rejected. The API service retains `webhook(req, res)` for its dedicated inbound webhook contract.
 
 The client `send()` method is the CoCreate Socket transport entry. The server `execute()` method resolves and executes the configured provider request. The existing webhook AST owns provider signature verification.

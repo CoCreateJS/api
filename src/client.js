@@ -38,6 +38,19 @@ function getGroupElements({ name, action, element, form, response = false }) {
 	return elements.length ? elements : element ? [element] : [];
 }
 
+function getExecutePath(name, endpoint, method) {
+	const value = String(endpoint ?? "").trim();
+	if (!value) return `api.${name}`;
+	if (method !== undefined) {
+		const path = value.replace(/^\/+/, "");
+		const segments = path.split("/").map(segment =>
+			encodeURIComponent(segment).replace(/\./g, "%2E")
+		);
+		return `api.${name}.${segments.join(".")}`;
+	}
+	return `api.${name}.${value}`;
+}
+
 const CoCreateApi = {
 	/**
 	 *
@@ -192,7 +205,8 @@ const CoCreateApi = {
 		const name = object.name;
 		const action = object.action;
 		const response = object.data;
-		const data = response.data;
+		const key = String(response.execute || `api.${name}`).split(".")[1];
+		const data = response[key];
 		if (this.modules[name][action] && this.modules[name][action].response)
 			this.modules[name][action].response(data);
 		else if (response.error) {
@@ -243,15 +257,14 @@ const CoCreateApi = {
 			!Array.isArray(object.data);
 		const data = isDataObject ? { ...object.data } : object.data;
 		const request = {
-			execute: `api.${object.name}`,
+			execute: getExecutePath(object.name, object.endpoint || object.action, object.method),
 			method: object.method,
-			endpoint: object.endpoint,
-			data,
+			[object.name]: data,
 			broadcast: false,
 			broadcastClient: false
 		};
 
-		for (const directive of ["url", "headers", "timeout", "searchParams"]) {
+		for (const directive of ["headers", "timeout", "searchParams"]) {
 			const value = object[directive] ?? (isDataObject ? data[directive] : undefined);
 			if (value !== undefined) request[directive] = value;
 			if (isDataObject) delete data[directive];
@@ -330,7 +343,8 @@ const CoCreateApi = {
  */
 	setData: function (object) {
 		const name = object.name;
-		const data = object.data.data;
+		const key = String(object.data.execute || `api.${name}`).split(".")[1];
+		const data = object.data[key];
 		let form = object.form;
 		if (!form) form = document;
 

@@ -21,7 +21,7 @@
  */
 
 import { URL } from 'node:url';
-import { evaluateAsync } from '@cocreate/evaluate';
+import { evaluateAsync, init as initEvaluate } from '@cocreate/evaluate';
 import { kms } from '@cocreate/kms/server';
 import {
     documentSelector,
@@ -31,6 +31,31 @@ import {
 
 let server = null;
 let db = null;
+
+const RESERVED_RESPONSE_KEYS = new Set([
+    "execute", "method", "success", "error", "data", "responseData",
+    "status", "statusText", "uuid", "organizationId", "host", "socket",
+    "socketId", "clientId", "broadcast", "broadcastClient", "update",
+    "array", "object", "storage", "database", "workflow",
+    "headers", "timeout", "searchParams", "encoding", "filter",
+    "query", "event", "request", "response", "organization", "key",
+    "config", "name", "type", "action"
+]);
+const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+
+function resolveDirectPath(segments) {
+    if (segments.some(segment => /%(?![\da-f]{2})/i.test(segment))) {
+        throw new Error("Direct API paths must use valid percent-encoding within each path segment.");
+    }
+    return segments.join("/");
+}
+
+function validateHttpMethod(value) {
+    if (typeof value !== "string") throw new Error("Direct API execution requires a valid HTTP method.");
+    const method = value.trim().toUpperCase();
+    if (!HTTP_METHODS.has(method)) throw new Error(`Unsupported HTTP method '${value}'.`);
+    return method;
+}
 
 function sendToServer(data) {
     const envelope = { ...data };
@@ -56,6 +81,7 @@ const API = {
 export async function init(Server) {
     server = Server;
     db = server.db;
+    initEvaluate(server);
 
     return API;
 }
@@ -98,10 +124,8 @@ function createAdditionalBindings(config) {
  *
  * @async
  * @param {Object} data - API execution envelope.
- * @param {string} data.execute - Provider operation, such as `api.stripe`.
- * @param {string} [data.url] - Optional pre-formatted target HTTP endpoint URL (Direct Execution Path).
- * @param {string} [data.method] - HTTP method (e.g., 'post'). A matched endpoint configuration may override it.
- * @param {string} [data.endpoint] - Stored endpoint name (e.g., 'create-customer') or direct API path (e.g., '/v1/customers').
+ * @param {string} data.execute - API operation: `api.<provider>.<endpoint>` or a direct path with `method`.
+ * @param {string} [data.method] - Direct HTTP method; its presence bypasses configured endpoint lookup.
  * @param {*} [data.data] - Request content passed to the external API.
  * @param {Object} [data.searchParams] - Query parameters appended to the request URL.
  * @param {Object} [data.headers] - Custom HTTP header directives.
@@ -109,7 +133,7 @@ function createAdditionalBindings(config) {
  * @param {string} [data.organizationId] - Multi-tenant organization identifier.
  * @param {string} [data.host] - Target host domain.
  * @param {Object|null} [parentContext=null] - Parent evaluation payload context when nested.
- * @returns {Promise<Object>} The mutated execution envelope, with response content assigned to `data.data`.
+ * @returns {Promise<Object>} The mutated execution envelope, with response content assigned to the provider property.
  * @throws {Error} If required directives are missing, provider configuration is invalid, or HTTP dispatch fails.
  * @public
  * @environment server
@@ -120,34 +144,37 @@ export async function send(data, parentContext = null) {
         const host = parentContext?.host || data.host;
 
         const operation = typeof data.execute === "string" ? data.execute.trim() : "";
-        const apiName = operation.startsWith("api.") ? operation.slice(4).trim() : "";
-        if (!apiName) {
-            throw new Error("API execution requires an execute operation in the form 'api.<provider>'.");
+        const [moduleName, apiName, ...segments] = operation.split(".");
+        if (moduleName !== "api" || !apiName?.trim()) {
+            throw new Error("API execution requires an execute operation in the form 'api.<provider>.<endpoint>'.");
         }
-        const endpoint = data.endpoint?.trim() || "";
-        const payloadUrl = typeof data.url === "string"
-            ? data.url.trim()
-            : data.url || "";
-        const apiConfig = apiName
-            ? await getApiConfig({ organizationId: orgId, host }, apiName)
+        if (Object.hasOwn(data, "endpoint")) {
+            throw new Error("API endpoints must be encoded in execute; the endpoint envelope property is not supported.");
+        }
+        const providerName = apiName.trim();
+        if (RESERVED_RESPONSE_KEYS.has(providerName) || ["__proto__", "prototype", "constructor"].includes(providerName)) {
+            throw new Error(`API provider name '${providerName}' is reserved by the response envelope.`);
+        }
+        const direct = data.method !== undefined;
+        const endpointName = segments.join(".");
+        const directPath = direct ? resolveDirectPath(segments) : "";
+        if (direct && !segments.length) throw new Error("Direct API execution requires a path after the provider name.");
+        if (!direct && !endpointName) throw new Error("Configured API execution requires an endpoint name in execute.");
+        const directMethod = direct ? validateHttpMethod(data.method) : undefined;
+        const apiConfig = providerName
+            ? await getApiConfig({ organizationId: orgId, host }, providerName)
             : {};
 
-        if (!endpoint && !payloadUrl && !apiConfig.endpoint && !apiConfig.url) {
-            throw new Error("API execution request requires either 'endpoint' or 'url'.");
-        }
+        let endpointConfig;
 
-        let endpointConfig = {};
-
-        // Every endpoint value can identify a reusable endpoint configuration.
-        // When no matching name exists, the value itself becomes the API path.
-        if (endpoint && apiConfig.uuid) {
+        if (!direct) {
             const endpointFilter = {
                 api_id: { $in: [apiConfig.uuid, apiConfig._id].filter(Boolean) },
-                name: endpoint,
+                name: endpointName,
                 enabled: true
             };
-            if (data.method?.trim()) {
-                endpointFilter.method = data.method.trim().toLowerCase();
+            if (!endpointFilter.api_id.$in.length) {
+                throw new Error(`Configured endpoint '${endpointName}' was not found for provider '${providerName}'.`);
             }
 
             const endpointQuery = {
@@ -162,8 +189,15 @@ export async function send(data, parentContext = null) {
             };
 
             const endpointResponse = await db.execute(endpointQuery);
-            endpointConfig = endpointResponse?.object?.[0] || {};
+            endpointConfig = endpointResponse?.object?.[0];
+            if (!endpointConfig) {
+                throw new Error(`Configured endpoint '${endpointName}' was not found for provider '${providerName}'.`);
+            }
         }
+        if (direct ? !apiConfig.url : !endpointConfig.url && !apiConfig.url) {
+            throw new Error(`API provider '${providerName}' is missing a configured base URL.`);
+        }
+        endpointConfig ||= {};
 
         const apiContext = {
             ...(parentContext || {}),
@@ -177,7 +211,7 @@ export async function send(data, parentContext = null) {
 
         // Requests layer from general to specific: payload, API configuration,
         // then the matched endpoint as the authoritative macro override.
-        const requestData = endpointConfig.data ?? apiConfig.data ?? data.data;
+        const requestData = (direct ? undefined : endpointConfig.data) ?? apiConfig.data ?? data[providerName] ?? data.data;
         const {
             headers: providerHeaders,
             data: providerData,
@@ -192,11 +226,11 @@ export async function send(data, parentContext = null) {
             ...providerVariables,
             ...data,
             ...endpointConfig,
-            method: endpointConfig.method?.trim() || apiConfig.method?.trim() || data.method?.trim(),
-            endpoint: endpointConfig.endpoint || apiConfig.endpoint || endpoint,
+            method: directMethod || endpointConfig.method?.trim() || apiConfig.method?.trim(),
+            endpoint: direct ? directPath : endpointConfig.endpoint || apiConfig.endpoint,
             // URL configurations may be AST objects. Preserve them until the
             // request is evaluated, then normalize the resolved string below.
-            url: endpointConfig.url || apiConfig.url || payloadUrl,
+            url: direct ? apiConfig.url : endpointConfig.url || apiConfig.url,
             headers: {
                 ...(data.headers || {}),
                 ...(providerHeaders || {}),
@@ -213,12 +247,16 @@ export async function send(data, parentContext = null) {
 
         request = await evaluateAsync({
             executeAST: request,
-            payload: createEvaluationPayload(apiContext),
+            payload: {
+                ...createEvaluationPayload(apiContext),
+                [providerName]: requestData
+            },
             sandbox: createAdditionalBindings(apiContext.config)
         });
 
         if (request.resolved) {
-            data.data = request.data
+            data[providerName] = request.data
+            data.success = true;
             sendToServer(data);
             return data;
         }
@@ -238,7 +276,7 @@ export async function send(data, parentContext = null) {
 
         const resolvedHttpMethod = request.method?.trim().toUpperCase();
         if (!resolvedHttpMethod) {
-            throw new Error(`Configuration missing 'method' for API '${apiName || "direct"}'.`);
+            throw new Error(`Configuration missing 'method' for API '${providerName}'.`);
         }
         const options = {
             method: resolvedHttpMethod,
@@ -260,7 +298,8 @@ export async function send(data, parentContext = null) {
         }
 
         const response = await makeHttpRequest(url, options);
-        data.data = await parseResponseData(response);
+        data[providerName] = await parseResponseData(response);
+        data.success = true;
 
         sendToServer(data);
         return data;
@@ -268,6 +307,7 @@ export async function send(data, parentContext = null) {
         if (!Array.isArray(data.error)) {
             data.error = data.error ? [data.error] : [];
         }
+        data.success = false;
         data.error.push(error.message);
 
         if (error.response) {
