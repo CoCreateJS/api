@@ -96,6 +96,7 @@ function createEvaluationPayload(context) {
         response: context.response,
         header: context.request?.headers || context.header || {},
         searchParams: context.searchParams,
+        rawBody: context.rawBody,
         organization: context.organization,
         organizationId: context.organizationId,
         host: context.host,
@@ -330,10 +331,14 @@ export async function send(data, parentContext = null) {
  * @public
  * @environment server
  */
-export async function webhook(req, res) {
+export async function webhook(req, res, requestContext = {}) {
     try {
         const urlObject = new URL(`http://${req.headers.host}${req.url}`);
         const hostname = urlObject.hostname;
+        const rawBody = await readRawRequestBody(req, requestContext.rawBody);
+        req.rawBody = rawBody;
+        const body = requestContext.payload ?? req.body ?? parseWebhookBody(rawBody, req.headers['content-type']);
+        req.body ??= body;
 
         let organization;
         try {
@@ -380,10 +385,13 @@ export async function webhook(req, res) {
         }
 
         const context = {
-            payload: { data: req.body },
+            payload: { data: body },
             request: req,
             response: res,
-            searchParams: searchParamsToObject(urlObject.searchParams),
+            searchParams: requestContext.searchParams
+                ? searchParamsToObject(requestContext.searchParams)
+                : requestContext.query || searchParamsToObject(urlObject.searchParams),
+            rawBody,
             host: hostname,
             organization,
             organizationId: organization.uuid,
@@ -410,6 +418,29 @@ export async function webhook(req, res) {
             res.end(JSON.stringify({ error: "Invalid webhook request format", message: error.message }));
         }
     }
+}
+
+async function readRawRequestBody(req, rawBody) {
+    if (rawBody !== undefined && rawBody !== null) {
+        return Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody);
+    }
+    if (req.rawBody !== undefined && req.rawBody !== null) {
+        return Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.from(req.rawBody);
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    return Buffer.concat(chunks);
+}
+
+function parseWebhookBody(rawBody, contentType = '') {
+    const type = String(contentType).split(';')[0].trim().toLowerCase();
+    if (type === 'application/json' && rawBody.length) {
+        return JSON.parse(rawBody.toString('utf8'));
+    }
+    if (type === 'application/x-www-form-urlencoded' && rawBody.length) {
+        return searchParamsToObject(new URLSearchParams(rawBody.toString('utf8')));
+    }
+    return rawBody;
 }
 
 /**
