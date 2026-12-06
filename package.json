@@ -1,21 +1,28 @@
 {
   "name": "@cocreate/api",
   "version": "3.0.0",
-  "description": "A secure, multi-tenant API execution gateway and proxy layer that dynamically resolves endpoint actions, processes AST micro-operators, handles webhooks, and manages third-party integrations with strict tenant environment isolation.",
+  "description": "Secure, multi-tenant JavaScript API gateway and proxy for configured endpoint actions. Executes AST operators, handles webhooks and integrates third-party services with tenant-isolated request context.",
   "keywords": [
+    "javascript",
+    "nodejs",
+    "api",
+    "api-gateway",
+    "api-proxy",
+    "webhooks",
+    "integrations",
+    "multi-tenant",
+    "ast",
+    "sandbox",
+    "serverless",
     "api-orchestration",
     "webhook-orchestration",
     "macro-execution",
-    "api-gateway",
-    "api-proxy",
-    "multi-tenant",
     "ast-interpreter",
-    "sandbox",
     "jwt-generator",
     "signature-verification",
-    "websocket",
-    "serverless-runtime",
-    "tenant-isolation"
+    "tenant-isolation",
+    "cocreatejs",
+    "runtime"
   ],
   "publishConfig": {
     "access": "public"
