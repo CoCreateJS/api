@@ -1,10 +1,16 @@
 /*globals CustomEvent, config*/
-import { getValueFromObject, dotNotationToObject } from "@cocreate/utils";
+import { getValueFromObject, dotNotationToObject, queryElements } from "@cocreate/utils";
 import Observer from "@cocreate/observer";
 import { SocketClient as Socket } from "@cocreate/socket";
 import Actions from "@cocreate/actions";
-import { render } from "@cocreate/render";
+import "@cocreate/render";
 import "@cocreate/element-prototype";
+
+function renderTemplates(selector, data, element = document) {
+	for (const template of queryElements({ element, selector })) {
+		template.render?.(data);
+	}
+}
 
 function getEndpointGroup({ name, action, element, form }) {
 	const operation = String(action || "").replaceAll('"', '\\"');
@@ -215,9 +221,9 @@ const CoCreateApi = {
 				message: response.error?.message || String(response.error),
 				cause: response.error
 			});
-			render({
-				selector: `[template*='${name}']`,
-				data: [
+			renderTemplates(
+				`[template*='${name}']`,
+				[
 					{
 						type: name,
 						action,
@@ -226,7 +232,7 @@ const CoCreateApi = {
 						message: response.error
 					}
 				]
-			});
+			);
 			object.element?.dispatchEvent(
 				new CustomEvent("error", {
 					detail: { error: response.error, data: response }
@@ -363,14 +369,7 @@ const CoCreateApi = {
 			if (key) {
 				let templateid = elements[i].getAttribute("template_id");
 				if (templateid) {
-					let items = document.querySelectorAll(
-						`[templateid="${templateid}"]`
-					);
-					for (let item of items) item.remove();
-					render({
-						selector: `[template="${templateid}"]`,
-						data
-					});
+					renderTemplates(`[template="${templateid}"]`, data);
 				} else if (elements[i].renderValue) {
 					if (key === "{}") {
 						elements[i].renderValue(data);
