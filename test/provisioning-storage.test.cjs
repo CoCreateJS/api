@@ -81,8 +81,8 @@ async function setup({ index = 0, storage, storageError } = {}) {
         async run(data = {}) {
             const original = {
                 storage: 'storage-id', region: 'example', type: 'small', id: 'server-example',
-                cluster_id: 'cluster-id', host: 'example.com', binaryUrl: 'https://example.com/runtime.tar.gz',
-                environment: 'serverId=server-id\ncluster_id=cluster-id',
+                clusterId: 'cluster-id', host: 'example.com', binaryUrl: 'https://example.com/runtime.tar.gz',
+                environment: 'serverId=server-id\nclusterId=cluster-id',
                 startupScript: startup.default.object[0].config.startupScript,
                 ...data
             };
