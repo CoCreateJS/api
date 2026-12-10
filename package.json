@@ -59,14 +59,14 @@
   },
   "dependencies": {
     "@cocreate/evaluate": "^2.0.0",
-    "@cocreate/actions": "^2.0.2",
-    "@cocreate/element-prototype": "^2.0.2",
-    "@cocreate/render": "^2.0.2",
-    "@cocreate/utils": "^2.0.3",
+    "@cocreate/actions": "^3.0.0",
+    "@cocreate/element-prototype": "^3.0.0",
+    "@cocreate/render": "^3.0.0",
+    "@cocreate/utils": "^3.0.0",
     "@cocreate/socket": "^4.0.0",
-    "@cocreate/kms": "^1.1.0"
+    "@cocreate/kms": "^2.0.0"
   },
   "devDependencies": {
-    "@cocreate/webpack": "^2.0.2"
+    "@cocreate/webpack": "^3.0.0"
   }
 }
