@@ -1,6 +1,6 @@
 {
   "name": "@cocreate/api",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Secure, multi-tenant JavaScript API gateway and proxy for configured endpoint actions. Executes AST operators, handles webhooks and integrates third-party services with tenant-isolated request context.",
   "keywords": [
     "javascript",
