@@ -1,3 +1,16 @@
+# [3.1.0](https://github.com/CoCreateJS/api/compare/v3.0.0...v3.1.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* update dependencies and release automation ([c4c12a0](https://github.com/CoCreateJS/api/commit/c4c12a03692601c3cd6442fc522451741a8dd6c1))
+
+
+### Features
+
+* preserve raw HTTP webhook request bodies ([4538fa9](https://github.com/CoCreateJS/api/commit/4538fa92820d012f830e318b44558dfbf65cb960))
+* support direct execute paths ([32ce5b3](https://github.com/CoCreateJS/api/commit/32ce5b30920bcdc8dae1841fa7696a08cdd10072))
+
 # [3.0.0](https://github.com/CoCreateJS/api/compare/v2.1.3...v3.0.0) (2026-12-04)
 
 
