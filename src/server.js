@@ -37,22 +37,6 @@ const RESERVED_RESPONSE_KEYS = new Set([
     "query", "event", "request", "response", "organization", "key",
     "config", "name", "type", "action"
 ]);
-const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
-
-function resolveDirectPath(segments) {
-    if (segments.some(segment => /%(?![\da-f]{2})/i.test(segment))) {
-        throw new Error("Direct API paths must use valid percent-encoding within each path segment.");
-    }
-    return segments.join("/");
-}
-
-function validateHttpMethod(value) {
-    if (typeof value !== "string") throw new Error("Direct API execution requires a valid HTTP method.");
-    const method = value.trim().toUpperCase();
-    if (!HTTP_METHODS.has(method)) throw new Error(`Unsupported HTTP method '${value}'.`);
-    return method;
-}
-
 function sendToServer(data) {
     const envelope = { ...data };
     return server.send(envelope);
@@ -86,12 +70,8 @@ export async function init(Server) {
  *
  * @async
  * @param {Object} data - API execution envelope.
- * @param {string} data.execute - API operation: `api.<provider>.<endpoint>` or a direct path with `method`.
- * @param {string} [data.method] - Direct HTTP method; its presence bypasses configured endpoint lookup.
- * @param {*} [data.data] - Request content passed to the external API.
- * @param {Object} [data.searchParams] - Query parameters appended to the request URL.
- * @param {Object} [data.headers] - Custom HTTP header directives.
- * @param {number} [data.timeout=15000] - Request timeout in milliseconds.
+ * @param {string} data.execute - API operation: `api.<provider>.<endpoint>`.
+ * @param {*} [data.data] - Input to the evaluated definitions.
  * @param {string} [data.organizationId] - Multi-tenant organization identifier.
  * @param {string} [data.host] - Target host domain.
  * @param {Object|null} [parentContext=null] - Parent evaluation payload context when nested.
@@ -117,103 +97,60 @@ export async function send(data, parentContext = null) {
         if (RESERVED_RESPONSE_KEYS.has(providerName) || ["__proto__", "prototype", "constructor"].includes(providerName)) {
             throw new Error(`API provider name '${providerName}' is reserved by the response envelope.`);
         }
-        const direct = data.method !== undefined;
         const endpointName = segments.join(".");
-        const directPath = direct ? resolveDirectPath(segments) : "";
-        if (direct && !segments.length) throw new Error("Direct API execution requires a path after the provider name.");
-        if (!direct && !endpointName) throw new Error("Configured API execution requires an endpoint name in execute.");
-        const directMethod = direct ? validateHttpMethod(data.method) : undefined;
-        const apiConfig = providerName
-            ? await getApiConfig({ organizationId: orgId, host }, providerName)
-            : {};
+        if (!endpointName) throw new Error("API execution requires an endpoint name in execute.");
 
-        let endpointConfig;
-
-        if (!direct) {
-            const endpointFilter = {
-                api_id: { $in: [apiConfig.uuid, apiConfig._id].filter(Boolean) },
-                name: endpointName,
-                enabled: true
-            };
-            if (!endpointFilter.api_id.$in.length) {
-                throw new Error(`Configured endpoint '${endpointName}' was not found for provider '${providerName}'.`);
-            }
-
-            const endpointQuery = {
-                execute: 'db.object.read',
-                array: 'endpoints',
-                organizationId: orgId,
-                host,
-                filter: {
-                    query: endpointFilter,
-                    limit: 1
-                }
-            };
-
-            const endpointResponse = await db.execute(endpointQuery);
-            endpointConfig = endpointResponse?.object?.[0];
-            if (!endpointConfig) {
-                throw new Error(`Configured endpoint '${endpointName}' was not found for provider '${providerName}'.`);
-            }
-        }
-        endpointConfig ||= {};
-
-        // Requests layer from general to specific: payload, API configuration,
-        // then the matched endpoint as the authoritative macro override.
-        const requestData = (direct ? undefined : endpointConfig.data) ?? apiConfig.data ?? data[providerName] ?? data.data;
-        const {
-            headers: providerHeaders,
-            data: providerData,
-            endpoint: providerEndpoint,
-            url: providerUrl,
-            method: providerMethod,
-            ...providerVariables
-        } = apiConfig;
-        let request = {
-            // Provider-native variables must exist in the execution envelope
-            // before endpoint and header AST expressions are evaluated.
-            ...providerVariables,
+        const organizationId = orgId ?? (host && typeof db.getOrganizationId === 'function' ? await db.getOrganizationId({ host }) : undefined);
+        const apiConfig = await getApiConfig({ organizationId, host }, providerName);
+        const payload = {
             ...data,
-            ...endpointConfig,
-            method: directMethod || endpointConfig.method?.trim() || apiConfig.method?.trim(),
-            endpoint: direct ? directPath : endpointConfig.endpoint || apiConfig.endpoint,
-            // URL configurations may be AST objects. Preserve them until the
-            // request is evaluated, then normalize the resolved string below.
-            url: direct ? apiConfig.url : endpointConfig.url || apiConfig.url,
-            headers: {
-                ...(data.headers || {}),
-                ...(providerHeaders || {}),
-                ...(endpointConfig.headers || {})
-            },
-            timeout: endpointConfig.timeout ?? apiConfig.timeout ?? data.timeout ?? 15000,
-            searchParams: endpointConfig.searchParams ?? apiConfig.searchParams ?? data.searchParams
+            event: parentContext?.event ?? data.event,
+            request: parentContext?.request ?? data.request,
+            response: parentContext?.response ?? data.response,
+            header: parentContext?.header ?? data.header,
+            searchParams: parentContext?.searchParams ?? data.searchParams,
+            rawBody: parentContext?.rawBody ?? data.rawBody,
+            organization: parentContext?.organization ?? data.organization,
+            organizationId,
+            host,
+            key: apiConfig.key,
+            config: apiConfig
         };
 
-        // Request data may depend on named actions, so append it after the
-        // endpoint definition to preserve sequential AST evaluation.
-        delete request.data;
-        request.data = requestData;
-
-        request = await server.evaluate({
-            executeAST: request,
-            payload: {
-                ...data,
-                [providerName]: requestData,
-                event: parentContext?.event || {},
-                request: parentContext?.request,
-                response: parentContext?.response,
-                header: parentContext?.request?.headers || parentContext?.header || {},
-                searchParams: parentContext?.searchParams ?? data.searchParams,
-                rawBody: parentContext?.rawBody,
-                organization: parentContext?.organization,
-                organizationId: orgId,
-                host,
-                key: apiConfig.key,
-                config: apiConfig
-            }
+        const config = await server.evaluate({
+            executeAST: apiConfig,
+            payload
         });
 
-        data[providerName] = request;
+        if (!apiConfig.uuid) {
+            throw new Error(`API provider '${providerName}' is missing its UUID.`);
+        }
+
+        const endpointResponse = await db.execute({
+            execute: 'db.object.read',
+            array: 'endpoints',
+            organizationId,
+            host,
+            filter: {
+                query: { api_id: apiConfig.uuid, name: endpointName, enabled: true },
+                limit: 1
+            }
+        });
+        const endpointConfig = endpointResponse?.object?.[0];
+        if (!endpointConfig) {
+            throw new Error(`Configured endpoint '${endpointName}' was not found for provider '${providerName}'.`);
+        }
+
+        data[providerName] = await server.evaluate({
+            executeAST: endpointConfig,
+            payload: {
+                ...payload,
+                config,
+                key: config?.key,
+                organizationId,
+                host
+            }
+        });
         delete data.success;
         delete data.error;
         delete data.responseData;
