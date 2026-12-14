@@ -57,12 +57,12 @@ export async function init(Server) {
  *
  * @async
  * @param {Object} data - API execution envelope.
- * @param {string} data.execute - API operation: `api.<provider>.<endpoint>`.
+ * @param {string} data.execute - API operation: `api.<provider>[.<endpoint>]`.
  * @param {*} [data.data] - Input to the evaluated definitions.
  * @param {string} [data.organizationId] - Multi-tenant organization identifier.
  * @param {string} [data.host] - Target host domain.
  * @param {Object|null} [parentContext=null] - Parent evaluation payload context when nested.
- * @returns {Promise<Object>} The execution envelope mutated by the endpoint AST.
+ * @returns {Promise<Object>} The execution envelope mutated by the API and optional endpoint AST.
  * @throws {Error} If required directives are missing, provider configuration is invalid, or evaluation fails.
  * @public
  * @environment server
@@ -75,65 +75,48 @@ export async function send(data, parentContext = null) {
         const operation = typeof data.execute === "string" ? data.execute.trim() : "";
         const [moduleName, apiName, ...segments] = operation.split(".");
         if (moduleName !== "api" || !apiName?.trim()) {
-            throw new Error("API execution requires an execute operation in the form 'api.<provider>.<endpoint>'.");
-        }
-        if (Object.hasOwn(data, "endpoint")) {
-            throw new Error("API endpoints must be encoded in execute; the endpoint envelope property is not supported.");
+            throw new Error("API execution requires an execute operation in the form 'api.<provider>[.<endpoint>]'.");
         }
         const providerName = apiName.trim();
         const endpointName = segments.join(".");
-        if (!endpointName) throw new Error("API execution requires an endpoint name in execute.");
 
         const organizationId = orgId ?? (host && typeof db.getOrganizationId === 'function' ? await db.getOrganizationId({ host }) : undefined);
         const apiConfig = await getApiConfig({ organizationId, host }, providerName);
-        const payload = {
-            ...data,
-            event: parentContext?.event ?? data.event,
-            request: parentContext?.request ?? data.request,
-            response: parentContext?.response ?? data.response,
-            header: parentContext?.header ?? data.header,
-            searchParams: parentContext?.searchParams ?? data.searchParams,
-            rawBody: parentContext?.rawBody ?? data.rawBody,
-            organization: parentContext?.organization ?? data.organization,
-            organizationId,
-            host,
-            key: apiConfig.key,
-            config: apiConfig
-        };
-
-        const config = await server.evaluate({
-            executeAST: apiConfig,
-            payload
-        });
-
-        if (!apiConfig.uuid) {
-            throw new Error(`API provider '${providerName}' is missing its UUID.`);
-        }
-
-        const endpointResponse = await db.execute({
-            execute: 'db.object.read',
-            array: 'endpoints',
-            organizationId,
-            host,
-            filter: {
-                query: { api_id: apiConfig.uuid, name: endpointName, enabled: true },
-                limit: 1
-            }
-        });
-        const endpointConfig = endpointResponse?.object?.[0];
-        if (!endpointConfig) {
-            throw new Error(`Configured endpoint '${endpointName}' was not found for provider '${providerName}'.`);
-        }
-
         data.organizationId = organizationId;
         data.host = host;
 
-        await server.evaluate({
-            executeAST: endpointConfig,
+        const config = await server.evaluate({
+            executeAST: apiConfig,
             payload: data,
-            scope: { apiConfig: config }
+            scope: { apiConfig }
         });
 
+        if (endpointName) {
+            if (!apiConfig.uuid) {
+                throw new Error(`API provider '${providerName}' is missing its UUID.`);
+            }
+
+            const endpointResponse = await db.execute({
+                execute: 'db.object.read',
+                array: 'endpoints',
+                organizationId,
+                host,
+                filter: {
+                    query: { api_id: apiConfig.uuid, name: endpointName, enabled: true },
+                    limit: 1
+                }
+            });
+            const endpointConfig = endpointResponse?.object?.[0];
+            if (!endpointConfig) {
+                throw new Error(`Configured endpoint '${endpointName}' was not found for provider '${providerName}'.`);
+            }
+
+            await server.evaluate({
+                executeAST: endpointConfig,
+                payload: data,
+                scope: { apiConfig: config }
+            });
+        }
     } catch (error) {
         if (!Array.isArray(data.error)) {
             data.error = data.error ? [data.error] : [];
