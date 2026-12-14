@@ -28,7 +28,6 @@ import {
 let server = null;
 let db = null;
 
-
 const API = {
     send,
     webhook,
@@ -53,7 +52,7 @@ export async function init(Server) {
 }
 
 /**
- * Resolves endpoint definitions and executes AST macros.
+ * Evaluates an API definition and an optional endpoint against the execution payload.
  *
  * @async
  * @param {Object} data - API execution envelope.
@@ -63,7 +62,7 @@ export async function init(Server) {
  * @param {string} [data.host] - Target host domain.
  * @param {Object|null} [parentContext=null] - Parent evaluation payload context when nested.
  * @returns {Promise<Object>} The execution envelope mutated by the API and optional endpoint AST.
- * @throws {Error} If required directives are missing, provider configuration is invalid, or evaluation fails.
+ * @description Execution exceptions are appended to the payload error array.
  * @public
  * @environment server
  */
@@ -71,19 +70,20 @@ export async function send(data, parentContext = null) {
     try {
         const orgId = parentContext?.organizationId ?? data.organizationId;
         const host = parentContext?.host ?? data.host;
+        data.organizationId = orgId;
+        data.host = host;
 
         const operation = typeof data.execute === "string" ? data.execute.trim() : "";
         const [moduleName, apiName, ...segments] = operation.split(".");
-        if (moduleName !== "api" || !apiName?.trim()) {
+        if (moduleName !== "api" || !apiName?.trim() || segments.some(segment => !segment.trim())) {
             throw new Error("API execution requires an execute operation in the form 'api.<provider>[.<endpoint>]'.");
         }
         const providerName = apiName.trim();
         const endpointName = segments.join(".");
 
         const organizationId = orgId ?? (host && typeof db.getOrganizationId === 'function' ? await db.getOrganizationId({ host }) : undefined);
-        const apiConfig = await getApiConfig({ organizationId, host }, providerName);
         data.organizationId = organizationId;
-        data.host = host;
+        const apiConfig = await getApiConfig(data, providerName);
 
         const config = await server.evaluate({
             executeAST: apiConfig,
@@ -256,7 +256,7 @@ function parseWebhookBody(rawBody, contentType = '') {
  * @param {string} [data.organizationId] - Target organization ID (resolves via hostname if absent).
  * @param {string} [data.host] - Target host domain.
  * @param {string} name - API provider identifier (e.g., 'stripe', 'openai', 'twilio').
- * @returns {Promise<Object>} Standardized API configuration object containing key, url, and headers.
+ * @returns {Promise<Object>} Stored API definition.
  * @throws {Error} If organization mapping fails or integration settings do not exist.
  * @public
  * @environment server
