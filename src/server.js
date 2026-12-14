@@ -127,14 +127,15 @@ export async function send(data, parentContext = null) {
  */
 export async function webhook(req, res, requestContext = {}) {
     try {
-        const host = new URL('http://' + req.headers.host).hostname;
-        const organization = await db.getOrganization({ host });
-        if (!organization?.uuid) {
+        const protocol = req.headers[':scheme'] ?? (req.socket?.encrypted ? 'https' : 'http');
+        const url = new URL(req.url, `${protocol}://${req.headers.host}`);
+        const host = url.hostname;
+        const organizationId = requestContext.organizationId ?? await db.getOrganizationId({ host });
+        if (!organizationId) {
             res.statusCode = 404;
             return res.end();
         }
-        const organizationId = organization.uuid;
-        const path = requestContext.pathname.slice('/webhooks/'.length);
+        const path = url.pathname.slice('/webhooks/'.length);
         const webhookResponse = await db.execute({
             execute: 'db.object.read',
             array: 'webhooks',
@@ -166,18 +167,14 @@ export async function webhook(req, res, requestContext = {}) {
 
         await server.evaluate({
             executeAST: webhookConfig,
-            payload: {
-                data: requestContext.payload ?? requestContext.rawBody,
-                rawBody: requestContext.rawBody,
+            payload: { organizationId, host },
+            scope: {
+                apiConfig,
                 request: req,
                 response: res,
-                searchParams: requestContext.searchParams,
-                query: requestContext.query,
-                host,
-                organization,
-                organizationId
-            },
-            scope: { apiConfig }
+                rawBody: requestContext.rawBody,
+                url
+            }
         });
 
         if (!res.writableEnded && !res.destroyed) res.end();
