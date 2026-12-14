@@ -52,7 +52,7 @@ export async function init(Server) {
 }
 
 /**
- * Evaluates an API definition and an optional endpoint against the execution payload.
+ * Evaluates either an API definition or its configured endpoint against the execution payload.
  *
  * @async
  * @param {Object} data - API execution envelope.
@@ -61,7 +61,7 @@ export async function init(Server) {
  * @param {string} [data.organizationId] - Multi-tenant organization identifier.
  * @param {string} [data.host] - Target host domain.
  * @param {Object|null} [parentContext=null] - Parent evaluation payload context when nested.
- * @returns {Promise<Object>} The execution envelope mutated by the API and optional endpoint AST.
+ * @returns {Promise<Object>} The execution envelope mutated by the selected AST.
  * @description Execution exceptions are appended to the payload error array.
  * @public
  * @environment server
@@ -85,11 +85,7 @@ export async function send(data, parentContext = null) {
         data.organizationId = organizationId;
         const apiConfig = await getApiConfig(data, providerName);
 
-        const config = await server.evaluate({
-            executeAST: apiConfig,
-            payload: data,
-            scope: { apiConfig }
-        });
+        let executeAST = apiConfig;
 
         if (endpointName) {
             if (!apiConfig.uuid) {
@@ -102,7 +98,7 @@ export async function send(data, parentContext = null) {
                 organizationId,
                 host,
                 filter: {
-                    query: { api_id: apiConfig.uuid, name: endpointName, enabled: true },
+                    query: { apiId: apiConfig.uuid, name: endpointName, enabled: true },
                     limit: 1
                 }
             });
@@ -111,12 +107,14 @@ export async function send(data, parentContext = null) {
                 throw new Error(`Configured endpoint '${endpointName}' was not found for provider '${providerName}'.`);
             }
 
-            await server.evaluate({
-                executeAST: endpointConfig,
-                payload: data,
-                scope: { apiConfig: config }
-            });
+            executeAST = endpointConfig;
         }
+
+        await server.evaluate({
+            executeAST,
+            payload: data,
+            scope: { apiConfig }
+        });
     } catch (error) {
         if (!Array.isArray(data.error)) {
             data.error = data.error ? [data.error] : [];
