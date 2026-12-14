@@ -22,9 +22,7 @@
 
 import {
     documentSelector,
-    objectToSearchParams,
-    searchParamsToObject,
-    xmlToObject
+    searchParamsToObject
 } from '@cocreate/utils';
 
 let server = null;
@@ -84,7 +82,7 @@ export async function init(Server) {
 }
 
 /**
- * Resolves endpoint definitions, executes AST macros, and sends provider HTTP requests.
+ * Resolves endpoint definitions and executes AST macros.
  *
  * @async
  * @param {Object} data - API execution envelope.
@@ -98,7 +96,7 @@ export async function init(Server) {
  * @param {string} [data.host] - Target host domain.
  * @param {Object|null} [parentContext=null] - Parent evaluation payload context when nested.
  * @returns {Promise<Object>} The mutated execution envelope, with response content assigned to the provider property.
- * @throws {Error} If required directives are missing, provider configuration is invalid, or HTTP dispatch fails.
+ * @throws {Error} If required directives are missing, provider configuration is invalid, or evaluation fails.
  * @public
  * @environment server
  */
@@ -158,9 +156,6 @@ export async function send(data, parentContext = null) {
                 throw new Error(`Configured endpoint '${endpointName}' was not found for provider '${providerName}'.`);
             }
         }
-        if (direct ? !apiConfig.url : !endpointConfig.url && !apiConfig.url) {
-            throw new Error(`API provider '${providerName}' is missing a configured base URL.`);
-        }
         endpointConfig ||= {};
 
         // Requests layer from general to specific: payload, API configuration,
@@ -218,53 +213,7 @@ export async function send(data, parentContext = null) {
             }
         });
 
-        if (request.resolved) {
-            data[providerName] = request.data
-            data.success = true;
-            sendToServer(data);
-            return data;
-        }
-
-        let url = request.url?.trim();
-        if (!url) {
-            throw new Error(`Configuration missing 'url' for API '${apiName || "direct"}'.`);
-        }
-
-        if (request.endpoint) {
-            url = url.endsWith("/") ? url.slice(0, -1) : url;
-            url += request.endpoint.startsWith("/") ? request.endpoint : `/${request.endpoint}`;
-        }
-
-        const searchParams = objectToSearchParams(request.searchParams);
-        url += searchParams && url.includes("?") ? `&${searchParams.slice(1)}` : searchParams;
-
-        const resolvedHttpMethod = request.method?.trim().toUpperCase();
-        if (!resolvedHttpMethod) {
-            throw new Error(`Configuration missing 'method' for API '${providerName}'.`);
-        }
-        const options = {
-            method: resolvedHttpMethod,
-            headers: request.headers,
-            timeout: request.timeout
-        };
-
-        if (!["GET", "HEAD"].includes(resolvedHttpMethod) && request.data !== undefined) {
-            if (typeof request.data === 'object' && request.data !== null) {
-                options.body = request.encoding === "form"
-                    ? objectToSearchParams(request.data, false)
-                    : JSON.stringify(request.data);
-                if (!options.headers["Content-Type"] && !options.headers["content-type"]) {
-                    options.headers["Content-Type"] = "application/json; charset=utf-8";
-                }
-            } else {
-                options.body = String(request.data);
-            }
-        }
-
-        const response = await server.fetch(url, options);
-        data.status = response.status;
-        data.statusText = response.statusText;
-        data[providerName] = await parseResponseData(response);
+        data[providerName] = request;
         delete data.success;
         delete data.error;
         delete data.responseData;
@@ -400,25 +349,6 @@ function parseWebhookBody(rawBody, contentType = '') {
         return searchParamsToObject(new URLSearchParams(rawBody.toString('utf8')));
     }
     return rawBody;
-}
-
-async function parseResponseData(response) {
-    const text = await response.text();
-    if (!text) return null;
-
-    try {
-        return JSON.parse(text);
-    } catch {
-        const contentType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-        if (contentType !== "text/html" && text.trimStart().startsWith("<")) {
-            try {
-                return xmlToObject(text);
-            } catch {
-                // Preserve the original body when XML conversion fails.
-            }
-        }
-        return text;
-    }
 }
 
 /**
