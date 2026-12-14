@@ -134,18 +134,16 @@ export async function send(data, parentContext = null) {
             scope: { apiConfig: config }
         });
 
-        server.send(data);
-        return data;
     } catch (error) {
         if (!Array.isArray(data.error)) {
             data.error = data.error ? [data.error] : [];
         }
         data.success = false;
         data.error.push(error.message);
-
-        server.send(data);
-        return data;
     }
+
+    server.send(data);
+    return data;
 }
 
 /**
