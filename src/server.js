@@ -84,7 +84,7 @@ export async function send(data, parentContext = null) {
 
         if (endpointName) {
             if (!apiConfig.uuid) {
-                throw new Error(`API provider '${providerName}' is missing its UUID.`);
+                throw new Error(`API provider '${providerName}' is missing its uuid.`);
             }
 
             const endpointResponse = await db.execute({

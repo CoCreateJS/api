@@ -1,76 +1,98 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Readable } from 'node:stream';
 import { init } from '../src/server.js';
 import { init as initEvaluate } from '../../evaluate/src/server.js';
-import Fetch from '../../fetch/src/server.js';
 
-test('webhook processing retains the original bytes for signature verification', async () => {
-    const server = {
-        db: {
-            async getOrganization() { return { uuid: 'org-1' }; },
-            async execute() { return { object: [] }; }
+test('webhook evaluates once with raw API config scope and preserves original request bytes', async () => {
+    const reads = [];
+    const evaluations = [];
+    const webhookConfig = {
+        uuid: 'webhook-uuid',
+        apiId: 'api-uuid',
+        path: 'provider',
+        enabled: true,
+        '$payload.result': {
+            webhookId: '$apiConfig.uuid',
+            tenantId: '$organizationId',
+            rawBody: '$payload.rawBody',
+            parsedData: '$payload.data'
         }
     };
-    server.evaluate = initEvaluate(server);
-    server.fetch = Fetch;
-    server.kms = {};
-    const api = await init(server);
-    const raw = Buffer.from('{ "value" : 1 }');
-    const req = Object.assign(Readable.from([raw]), {
-        url: '/webhooks/provider',
-        headers: { host: 'tenant.example', 'content-type': 'application/json' }
-    });
-    let response;
-    const res = {
-        writableEnded: false,
-        writeHead(status) { response = { status }; },
-        end(body) { response.body = body; this.writableEnded = true; }
-    };
-
-    await api.webhook(req, res);
-
-    assert.deepEqual(req.rawBody, raw);
-    assert.equal(response.status, 404);
-});
-
-test('webhook evaluation receives trusted server context and default Evaluate bindings', async () => {
+    const apiConfig = { uuid: 'api-uuid', key: 'trusted-key', '$payload.apiWasEvaluated': true };
     const server = {
         db: {
-            async getOrganization() { return { uuid: 'org-2', name: 'Tenant' }; },
+            async getOrganization({ host }) {
+                assert.equal(host, 'tenant.example');
+                return { uuid: 'tenant-uuid', name: 'Tenant' };
+            },
             async execute(request) {
-                if (request.array === 'webhooks') {
-                    return { object: [{ path: 'provider', enabled: true, api_id: 'provider-id',
-                        requestUrl: '$request.url', tenant: '$organizationId', providerId: '$config.uuid',
-                        method: '$Response.name', payloadValue: '$data.value' }] };
-                }
-                return { object: [{ uuid: 'provider-id', key: 'trusted-key' }] };
+                reads.push(request);
+                if (request.array === 'webhooks') return { object: [webhookConfig] };
+                if (request.array === 'apis') return { object: [apiConfig] };
+                return { object: [] };
             }
-        },
-        send: request => request
+        }
     };
-    server.evaluate = initEvaluate(server);
-    server.fetch = Fetch;
-    server.kms = {};
+    const evaluate = initEvaluate(server);
+    server.evaluate = async options => {
+        evaluations.push(options);
+        return evaluate(options);
+    };
     const api = await init(server);
-    const raw = Buffer.from('{"value":7}');
-    const req = Object.assign(Readable.from([raw]), {
+    const rawBody = Buffer.from('{ "value" : 7 }');
+    const request = {
         url: '/webhooks/provider',
         headers: { host: 'tenant.example', 'content-type': 'application/json' }
-    });
-    let response;
-    const res = {
+    };
+    const response = {
         writableEnded: false,
-        writeHead(status) { response = { status }; },
-        end(body) { response.body = body; this.writableEnded = true; }
+        end() { this.writableEnded = true; }
     };
 
-    await api.webhook(req, res);
-    const envelope = JSON.parse(response.body);
-    assert.equal(response.status, 200);
-    assert.deepEqual(envelope.payload, {
-        path: 'provider', enabled: true, api_id: 'provider-id',
-        requestUrl: '/webhooks/provider', tenant: 'org-2', providerId: 'provider-id',
-        method: 'Response', payloadValue: 7
+    await api.webhook(request, response, {
+        pathname: '/webhooks/provider',
+        rawBody,
+        payload: JSON.parse(rawBody.toString()),
+        searchParams: new URLSearchParams()
     });
+
+    assert.deepEqual(reads.map(read => read.array), ['webhooks', 'apis']);
+    assert.deepEqual(reads[1].filter.query, { uuid: 'api-uuid', enabled: true });
+    assert.equal(evaluations.length, 1);
+    assert.equal(evaluations[0].executeAST, webhookConfig);
+    assert.equal(evaluations[0].scope.apiConfig, apiConfig);
+    assert.equal(evaluations[0].payload.rawBody, rawBody);
+    assert.deepEqual(evaluations[0].payload.result, {
+        webhookId: 'api-uuid',
+        tenantId: 'tenant-uuid',
+        rawBody,
+        parsedData: { value: 7 }
+    });
+    assert.equal(evaluations[0].payload.apiWasEvaluated, undefined);
+    assert.equal(evaluations[0].payload.organizationId, 'tenant-uuid');
+    assert.equal(response.writableEnded, true);
+});
+
+test('webhook lookup and API configuration retrieval stay inside the tenant', async () => {
+    const reads = [];
+    const server = {
+        db: {
+            async getOrganization() { return { uuid: 'tenant-2' }; },
+            async execute(request) {
+                reads.push(request);
+                return { object: request.array === 'webhooks'
+                    ? [{ path: 'provider', enabled: true, apiId: 'api-2', '$payload.ok': true }]
+                    : [{ uuid: 'api-2' }] };
+            }
+        },
+        evaluate: async () => {}
+    };
+    const api = await init(server);
+    const response = { writableEnded: false, end() { this.writableEnded = true; } };
+
+    await api.webhook({ headers: { host: 'tenant.example' } }, response, {
+        pathname: '/webhooks/provider', rawBody: Buffer.from('raw')
+    });
+
+    assert.ok(reads.every(read => read.organizationId === 'tenant-2'));
 });
