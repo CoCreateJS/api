@@ -21,8 +21,6 @@
  */
 
 import { URL } from 'node:url';
-import { evaluateAsync, init as initEvaluate } from '@cocreate/evaluate';
-import { kms } from '@cocreate/kms/server';
 import {
     documentSelector,
     objectToSearchParams,
@@ -82,7 +80,6 @@ const API = {
 export async function init(Server) {
     server = Server;
     db = server.db;
-    initEvaluate(server);
 
     return API;
 }
@@ -117,7 +114,7 @@ function createAdditionalBindings(config) {
         objectToSearchParams,
         searchParamsToObject,
         Buffer,
-        kms
+        kms: server.kms?.security
     };
 }
 
@@ -247,7 +244,7 @@ export async function send(data, parentContext = null) {
         delete request.data;
         request.data = requestData;
 
-        request = await evaluateAsync({
+        request = await server.evaluate({
             executeAST: request,
             payload: {
                 ...createEvaluationPayload(apiContext),
@@ -299,7 +296,7 @@ export async function send(data, parentContext = null) {
             }
         }
 
-        const response = await makeHttpRequest(url, options);
+        const response = await server.fetch(url, options);
         data.status = response.status;
         data.statusText = response.statusText;
         data[providerName] = await parseResponseData(response);
@@ -399,7 +396,7 @@ export async function webhook(req, res, requestContext = {}) {
             config: apiConfig
         };
 
-        const result = await evaluateAsync({
+        const result = await server.evaluate({
             executeAST: webhookConfig,
             payload: createEvaluationPayload(context),
             sandbox: createAdditionalBindings(context.config)
@@ -441,29 +438,6 @@ function parseWebhookBody(rawBody, contentType = '') {
         return searchParamsToObject(new URLSearchParams(rawBody.toString('utf8')));
     }
     return rawBody;
-}
-
-/**
- * Low-level HTTP dispatch utility wrapping native `fetch` with AbortController timeout handling.
- *
- * @async
- * @param {string} url - Absolute target URL endpoint.
- * @param {Object} [options={}] - Fetch request options (method, headers, body, signal).
- * @param {number} [options.timeout=15000] - Timeout threshold in milliseconds before aborting.
- * @returns {Promise<Response>} Native fetch Response instance.
- * @throws {Error} Throws HTTP error status or network timeout error.
- * @public
- * @environment server
- */
-export async function makeHttpRequest(url, options) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), options.timeout || 15000);
-
-    try {
-        return await fetch(url, { ...options, signal: controller.signal });
-    } finally {
-        clearTimeout(timeoutId);
-    }
 }
 
 async function parseResponseData(response) {
