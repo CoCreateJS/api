@@ -502,9 +502,13 @@ export async function getApiConfig(data, name) {
     let { organizationId: orgId, host } = data || {};
 
     if (!orgId) {
-        const organization = await server.db.getOrganization(data);
-        if (organization?.error) throw new Error(organization.error);
-        orgId = organization.uuid;
+        if (host && typeof server.db?.getOrganizationId === 'function') {
+            orgId = await server.db.getOrganizationId({ host });
+        } else {
+            const organization = await server.db.getOrganization(data);
+            if (organization?.error) throw new Error(organization.error);
+            orgId = organization.uuid;
+        }
     }
 
     const query = {
