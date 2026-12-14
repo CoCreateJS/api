@@ -20,11 +20,6 @@
  * @module @cocreate/api-handler
  */
 
-import {
-    documentSelector,
-    searchParamsToObject
-} from '@cocreate/utils';
-
 let server = null;
 let db = null;
 
@@ -128,122 +123,70 @@ export async function send(data, parentContext = null) {
 }
 
 /**
- * Processes incoming HTTP webhook requests, verifies HMAC/JWT security signatures, and executes pipelines.
- *
- * @async
- * @param {Object} req - Native Node.js HTTP incoming request stream.
- * @param {Object} res - Native Node.js HTTP server response stream.
- * @returns {Promise<void>}
- * @public
- * @environment server
+ * Retrieves and evaluates a webhook definition using the HTTP request context.
  */
 export async function webhook(req, res, requestContext = {}) {
     try {
-        const urlObject = new URL(`http://${req.headers.host}${req.url}`);
-        const hostname = urlObject.hostname;
-        const rawBody = await readRawRequestBody(req, requestContext.rawBody);
-        req.rawBody = rawBody;
-        const body = requestContext.payload ?? req.body ?? parseWebhookBody(rawBody, req.headers['content-type']);
-        req.body ??= body;
-
-        let organization;
-        try {
-            organization = await server.db.getOrganization({ host: hostname });
-        } catch {
-            res.writeHead(404, { "Content-Type": "application/json" });
-            return res.end(JSON.stringify({ error: "Organization mapping not found" }));
+        const host = new URL('http://' + req.headers.host).hostname;
+        const organization = await db.getOrganization({ host });
+        if (!organization?.uuid) {
+            res.statusCode = 404;
+            return res.end();
         }
-
-        const webhookPath = urlObject.pathname.replace(/^\/webhooks\//, "");
-
-        const webhookQuery = {
+        const organizationId = organization.uuid;
+        const path = requestContext.pathname.slice('/webhooks/'.length);
+        const webhookResponse = await db.execute({
             execute: 'db.object.read',
             array: 'webhooks',
-            organizationId: organization.uuid,
-            host: hostname,
-            filter: {
-                query: { path: webhookPath, enabled: true },
-                limit: 1
-            }
-        };
-
-        const webhookResponse = await db.execute(webhookQuery);
+            organizationId,
+            host,
+            filter: { query: { path, enabled: true }, limit: 1 }
+        });
         const webhookConfig = webhookResponse?.object?.[0];
-
         if (!webhookConfig) {
-            res.writeHead(404, { "Content-Type": "application/json" });
-            return res.end(JSON.stringify({ error: `Webhook configuration for path '${webhookPath}' not found.` }));
+            res.statusCode = 404;
+            return res.end();
         }
 
-        let apiConfig = {};
-        if (webhookConfig.api_id) {
+        let apiConfig;
+        if (webhookConfig.apiId) {
             const apiResponse = await db.execute({
                 execute: 'db.object.read',
                 array: 'apis',
-                organizationId: organization.uuid,
-                host: hostname,
-                filter: {
-                    query: { ...documentSelector(webhookConfig.api_id), enabled: true },
-                    limit: 1
-                }
+                organizationId,
+                host,
+                filter: { query: { uuid: webhookConfig.apiId, enabled: true }, limit: 1 }
             });
-            apiConfig = apiResponse?.object?.[0] || {};
+            apiConfig = apiResponse?.object?.[0];
+            if (!apiConfig) {
+                res.statusCode = 404;
+                return res.end();
+            }
         }
 
-        const result = await server.evaluate({
+        await server.evaluate({
             executeAST: webhookConfig,
             payload: {
-                data: body,
+                data: requestContext.payload ?? requestContext.rawBody,
+                rawBody: requestContext.rawBody,
                 request: req,
                 response: res,
-                searchParams: requestContext.searchParams
-                    ? searchParamsToObject(requestContext.searchParams)
-                    : requestContext.query || searchParamsToObject(urlObject.searchParams),
-                rawBody,
-                host: hostname,
+                searchParams: requestContext.searchParams,
+                query: requestContext.query,
+                host,
                 organization,
-                organizationId: organization.uuid,
-                key: apiConfig.key,
-                config: apiConfig
-            }
+                organizationId
+            },
+            scope: { apiConfig }
         });
 
-        if (res && !res.writableEnded) {
-            res.writeHead(200, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({
-                message: "Webhook processed successfully",
-                payload: result
-            }));
-        }
+        if (!res.writableEnded && !res.destroyed) res.end();
     } catch (error) {
-        if (res && !res.writableEnded) {
-            res.writeHead(400, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: "Invalid webhook request format", message: error.message }));
+        if (!res.writableEnded && !res.destroyed) {
+            if (!res.headersSent) res.statusCode = 500;
+            res.end();
         }
     }
-}
-
-async function readRawRequestBody(req, rawBody) {
-    if (rawBody !== undefined && rawBody !== null) {
-        return Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody);
-    }
-    if (req.rawBody !== undefined && req.rawBody !== null) {
-        return Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.from(req.rawBody);
-    }
-    const chunks = [];
-    for await (const chunk of req) chunks.push(Buffer.from(chunk));
-    return Buffer.concat(chunks);
-}
-
-function parseWebhookBody(rawBody, contentType = '') {
-    const type = String(contentType).split(';')[0].trim().toLowerCase();
-    if (type === 'application/json' && rawBody.length) {
-        return JSON.parse(rawBody.toString('utf8'));
-    }
-    if (type === 'application/x-www-form-urlencoded' && rawBody.length) {
-        return searchParamsToObject(new URLSearchParams(rawBody.toString('utf8')));
-    }
-    return rawBody;
 }
 
 /**
