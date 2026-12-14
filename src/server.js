@@ -20,7 +20,6 @@
  * @module @cocreate/api-handler
  */
 
-import { URL } from 'node:url';
 import {
     documentSelector,
     objectToSearchParams,
@@ -84,40 +83,6 @@ export async function init(Server) {
     return API;
 }
 
-function createEvaluationPayload(context) {
-    const payload = {
-        ...(context.payload && typeof context.payload === "object" ? context.payload : {})
-    };
-    const runtimeValues = {
-        event: context.event,
-        request: context.request,
-        response: context.response,
-        header: context.request?.headers || context.header || {},
-        searchParams: context.searchParams,
-        rawBody: context.rawBody,
-        organization: context.organization,
-        organizationId: context.organizationId,
-        host: context.host,
-        key: context.key,
-        config: context.config
-    };
-    for (const [key, value] of Object.entries(runtimeValues)) {
-        if (value !== undefined) payload[key] = value;
-    }
-    return payload;
-}
-
-function createAdditionalBindings(config) {
-    return {
-        ...(config || {}),
-        documentSelector,
-        objectToSearchParams,
-        searchParamsToObject,
-        Buffer,
-        kms: server.kms?.security
-    };
-}
-
 /**
  * Resolves endpoint definitions, executes AST macros, and sends provider HTTP requests.
  *
@@ -139,8 +104,8 @@ function createAdditionalBindings(config) {
  */
 export async function send(data, parentContext = null) {
     try {
-        const orgId = parentContext?.organizationId || data.organizationId;
-        const host = parentContext?.host || data.host;
+        const orgId = parentContext?.organizationId ?? data.organizationId;
+        const host = parentContext?.host ?? data.host;
 
         const operation = typeof data.execute === "string" ? data.execute.trim() : "";
         const [moduleName, apiName, ...segments] = operation.split(".");
@@ -198,16 +163,6 @@ export async function send(data, parentContext = null) {
         }
         endpointConfig ||= {};
 
-        const apiContext = {
-            ...(parentContext || {}),
-            payload: data,
-            event: parentContext?.event || {},
-            organizationId: orgId,
-            host,
-            key: apiConfig.key,
-            config: apiConfig
-        };
-
         // Requests layer from general to specific: payload, API configuration,
         // then the matched endpoint as the authoritative macro override.
         const requestData = (direct ? undefined : endpointConfig.data) ?? apiConfig.data ?? data[providerName] ?? data.data;
@@ -247,10 +202,21 @@ export async function send(data, parentContext = null) {
         request = await server.evaluate({
             executeAST: request,
             payload: {
-                ...createEvaluationPayload(apiContext),
-                [providerName]: requestData
+                ...data,
+                [providerName]: requestData,
+                event: parentContext?.event || {},
+                request: parentContext?.request,
+                response: parentContext?.response,
+                header: parentContext?.request?.headers || parentContext?.header || {},
+                searchParams: parentContext?.searchParams ?? data.searchParams,
+                rawBody: parentContext?.rawBody,
+                organization: parentContext?.organization,
+                organizationId: orgId,
+                host,
+                key: apiConfig.key,
+                config: apiConfig
             },
-            sandbox: createAdditionalBindings(apiContext.config)
+            sandbox: apiConfig
         });
 
         if (request.resolved) {
@@ -398,8 +364,21 @@ export async function webhook(req, res, requestContext = {}) {
 
         const result = await server.evaluate({
             executeAST: webhookConfig,
-            payload: createEvaluationPayload(context),
-            sandbox: createAdditionalBindings(context.config)
+            payload: {
+                ...context.payload,
+                event: context.event,
+                request: context.request,
+                response: context.response,
+                header: context.request?.headers || {},
+                searchParams: context.searchParams,
+                rawBody: context.rawBody,
+                organization: context.organization,
+                organizationId: context.organizationId,
+                host: context.host,
+                key: context.key,
+                config: context.config
+            },
+            sandbox: context.config
         });
 
         if (res && !res.writableEnded) {

@@ -1,10 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { init, send } from '../src/server.js';
+import { init as initEvaluate } from '../../evaluate/src/server.js';
+import Fetch from '../../fetch/src/server.js';
+
+async function initializeApi(server) {
+    server.kms ??= {};
+    server.evaluate = initEvaluate(server);
+    server.fetch = Fetch;
+    return init(server);
+}
 
 test('API responses and errors enter server.send instead of raw socket delivery', async t => {
     const sent = [];
-    await init({ organizationId: 'platform', db: { execute: async () => ({ object: [{ name: 'test', url: 'https://example.test' }] }) },
+    await initializeApi({ organizationId: 'platform', db: { execute: async () => ({ object: [{ name: 'test', url: 'https://example.test' }] }) },
         send: data => { sent.push(data); return data; },
         socket: { send() { assert.fail('API must use server.send'); } } });
     t.mock.method(globalThis, 'fetch', async () => new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }));
@@ -26,7 +35,7 @@ test('API responses and errors enter server.send instead of raw socket delivery'
 
 test('API AST socket operators retain tenant scope while entering server.send', async () => {
     const sent = [];
-    await init({ organizationId: 'platform',
+    await initializeApi({ organizationId: 'platform',
         db: { execute: async request => ({ object: request.array === 'apis'
             ? [{ uuid: 'provider', url: 'https://example.test' }]
             : [{ name: 'notify', enabled: true, resolved: true, data: { '$socket.send': { execute: 'notification', organizationId: 'forged', host: 'forged' } } }] }) },
@@ -48,7 +57,7 @@ test('API AST socket operators retain tenant scope while entering server.send', 
 
 test('API provider names cannot replace reserved envelope properties', async () => {
     const sent = [];
-    await init({ db: { execute: async () => assert.fail('Reserved names must be rejected before config lookup') },
+    await initializeApi({ db: { execute: async () => assert.fail('Reserved names must be rejected before config lookup') },
         send: data => { sent.push(data); return data; } });
     const result = await send({ execute: 'api.success', success: false });
     assert.match(result.error[0], /reserved by the response envelope/);
@@ -58,7 +67,7 @@ test('API provider names cannot replace reserved envelope properties', async () 
 
 test('configured API endpoints join all remaining execute segments as the exact endpoint name', async t => {
     const lookups = [];
-    await init({ organizationId: 'platform', db: { execute: async request => {
+    await initializeApi({ organizationId: 'platform', db: { execute: async request => {
         lookups.push(request);
         if (request.array === 'apis') return { object: [{ uuid: 'stripe-id', url: 'https://api.example.test' }] };
         return { object: [{ name: 'customers.create.v2', enabled: true, method: 'post', endpoint: '/v1/customers' }] };
@@ -73,12 +82,12 @@ test('configured API endpoints join all remaining execute segments as the exact 
     assert.deepEqual(lookups.map(request => request.array), ['apis', 'endpoints']);
     assert.deepEqual(lookups[1].filter.query.name, 'customers.create.v2');
     assert.deepEqual(result.stripe, { id: 'cus_123' });
-    assert.equal(result.success, true);
+    assert.equal(result.status, 200);
 });
 
 test('direct API calls use execute path segments and bypass endpoint lookup', async t => {
     const lookups = [];
-    await init({ organizationId: 'platform', db: { execute: async request => {
+    await initializeApi({ organizationId: 'platform', db: { execute: async request => {
         lookups.push(request.array);
         return { object: [{ name: 'stripe', url: 'https://api.example.test', headers: { Authorization: 'Bearer provider-key' } }] };
     } }, send: payload => payload });
@@ -95,7 +104,7 @@ test('direct API calls use execute path segments and bypass endpoint lookup', as
 });
 
 test('direct paths preserve literal dots and escaped dynamic characters', async t => {
-    await init({ organizationId: 'platform', db: { execute: async () => ({ object: [{ name: 'stripe', url: 'https://api.example.test' }] }) }, send: payload => payload });
+    await initializeApi({ organizationId: 'platform', db: { execute: async () => ({ object: [{ name: 'stripe', url: 'https://api.example.test' }] }) }, send: payload => payload });
     t.mock.method(globalThis, 'fetch', async url => {
         assert.equal(url, 'https://api.example.test/files/report%2Ejson');
         return Response.json({ ok: true });
@@ -106,7 +115,7 @@ test('direct paths preserve literal dots and escaped dynamic characters', async 
 
 test('configured calls reject missing endpoints and direct calls reject invalid methods', async () => {
     const lookups = [];
-    await init({ organizationId: 'platform', db: { execute: async request => {
+    await initializeApi({ organizationId: 'platform', db: { execute: async request => {
         lookups.push(request.array);
         return { object: request.array === 'apis' ? [{ uuid: 'stripe-id', url: 'https://api.example.test' }] : [] };
     } }, send: payload => payload });
