@@ -37,10 +37,6 @@ const RESERVED_RESPONSE_KEYS = new Set([
     "query", "event", "request", "response", "organization", "key",
     "config", "name", "type", "action"
 ]);
-function sendToServer(data) {
-    const envelope = { ...data };
-    return server.send(envelope);
-}
 
 const API = {
     send,
@@ -151,11 +147,8 @@ export async function send(data, parentContext = null) {
                 host
             }
         });
-        delete data.success;
-        delete data.error;
-        delete data.responseData;
 
-        sendToServer(data);
+        server.send(data);
         return data;
     } catch (error) {
         if (!Array.isArray(data.error)) {
@@ -164,7 +157,7 @@ export async function send(data, parentContext = null) {
         data.success = false;
         data.error.push(error.message);
 
-        sendToServer(data);
+        server.send(data);
         return data;
     }
 }
