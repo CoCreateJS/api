@@ -28,15 +28,6 @@ import {
 let server = null;
 let db = null;
 
-const RESERVED_RESPONSE_KEYS = new Set([
-    "execute", "method", "success", "error", "data", "responseData",
-    "status", "statusText", "uuid", "organizationId", "host", "socket",
-    "socketId", "clientId", "broadcast", "broadcastClient", "update",
-    "array", "object", "storage", "database", "workflow",
-    "headers", "timeout", "searchParams", "encoding", "filter",
-    "query", "event", "request", "response", "organization", "key",
-    "config", "name", "type", "action"
-]);
 
 const API = {
     send,
@@ -71,7 +62,7 @@ export async function init(Server) {
  * @param {string} [data.organizationId] - Multi-tenant organization identifier.
  * @param {string} [data.host] - Target host domain.
  * @param {Object|null} [parentContext=null] - Parent evaluation payload context when nested.
- * @returns {Promise<Object>} The mutated execution envelope, with response content assigned to the provider property.
+ * @returns {Promise<Object>} The execution envelope mutated by the endpoint AST.
  * @throws {Error} If required directives are missing, provider configuration is invalid, or evaluation fails.
  * @public
  * @environment server
@@ -90,9 +81,6 @@ export async function send(data, parentContext = null) {
             throw new Error("API endpoints must be encoded in execute; the endpoint envelope property is not supported.");
         }
         const providerName = apiName.trim();
-        if (RESERVED_RESPONSE_KEYS.has(providerName) || ["__proto__", "prototype", "constructor"].includes(providerName)) {
-            throw new Error(`API provider name '${providerName}' is reserved by the response envelope.`);
-        }
         const endpointName = segments.join(".");
         if (!endpointName) throw new Error("API execution requires an endpoint name in execute.");
 
@@ -137,15 +125,13 @@ export async function send(data, parentContext = null) {
             throw new Error(`Configured endpoint '${endpointName}' was not found for provider '${providerName}'.`);
         }
 
-        data[providerName] = await server.evaluate({
+        data.organizationId = organizationId;
+        data.host = host;
+
+        await server.evaluate({
             executeAST: endpointConfig,
-            payload: {
-                ...payload,
-                config,
-                key: config?.key,
-                organizationId,
-                host
-            }
+            payload: data,
+            scope: { apiConfig: config }
         });
 
         server.send(data);
