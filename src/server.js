@@ -215,8 +215,7 @@ export async function send(data, parentContext = null) {
                 host,
                 key: apiConfig.key,
                 config: apiConfig
-            },
-            sandbox: apiConfig
+            }
         });
 
         if (request.resolved) {
@@ -347,38 +346,22 @@ export async function webhook(req, res, requestContext = {}) {
             apiConfig = apiResponse?.object?.[0] || {};
         }
 
-        const context = {
-            payload: { data: body },
-            request: req,
-            response: res,
-            searchParams: requestContext.searchParams
-                ? searchParamsToObject(requestContext.searchParams)
-                : requestContext.query || searchParamsToObject(urlObject.searchParams),
-            rawBody,
-            host: hostname,
-            organization,
-            organizationId: organization.uuid,
-            key: apiConfig.key,
-            config: apiConfig
-        };
-
         const result = await server.evaluate({
             executeAST: webhookConfig,
             payload: {
-                ...context.payload,
-                event: context.event,
-                request: context.request,
-                response: context.response,
-                header: context.request?.headers || {},
-                searchParams: context.searchParams,
-                rawBody: context.rawBody,
-                organization: context.organization,
-                organizationId: context.organizationId,
-                host: context.host,
-                key: context.key,
-                config: context.config
-            },
-            sandbox: context.config
+                data: body,
+                request: req,
+                response: res,
+                searchParams: requestContext.searchParams
+                    ? searchParamsToObject(requestContext.searchParams)
+                    : requestContext.query || searchParamsToObject(urlObject.searchParams),
+                rawBody,
+                host: hostname,
+                organization,
+                organizationId: organization.uuid,
+                key: apiConfig.key,
+                config: apiConfig
+            }
         });
 
         if (res && !res.writableEnded) {
