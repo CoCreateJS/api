@@ -26,7 +26,8 @@ import { kms } from '@cocreate/kms/server';
 import {
     documentSelector,
     objectToSearchParams,
-    searchParamsToObject
+    searchParamsToObject,
+    xmlToObject
 } from '@cocreate/utils';
 
 let server = null;
@@ -299,8 +300,12 @@ export async function send(data, parentContext = null) {
         }
 
         const response = await makeHttpRequest(url, options);
+        data.status = response.status;
+        data.statusText = response.statusText;
         data[providerName] = await parseResponseData(response);
-        data.success = true;
+        delete data.success;
+        delete data.error;
+        delete data.responseData;
 
         sendToServer(data);
         return data;
@@ -311,11 +316,6 @@ export async function send(data, parentContext = null) {
         data.success = false;
         data.error.push(error.message);
 
-        if (error.response) {
-            data.status = error.response.status;
-            data.statusText = error.response.statusText;
-            data.responseData = error.response.data;
-        }
         sendToServer(data);
         return data;
     }
@@ -458,69 +458,12 @@ function parseWebhookBody(rawBody, contentType = '') {
 export async function makeHttpRequest(url, options) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), options.timeout || 15000);
-    options.signal = controller.signal;
 
     try {
-        const response = await fetch(url, options);
+        return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
         clearTimeout(timeoutId);
-
-        if (!response.ok) {
-            const text = await response.text();
-            const providerError = parseXmlError(text);
-            const detail = providerError?.message;
-            const code = providerError?.code;
-            const error = new Error(
-                detail
-                    ? `${code ? `${code}: ` : ""}${detail}`
-                    : `HTTP error! Status: ${response.status} ${response.statusText}`
-            );
-            error.response = {
-                status: response.status,
-                statusText: response.statusText,
-                data: text,
-                error: providerError
-            };
-            throw error;
-        }
-        return response;
-    } catch (error) {
-        clearTimeout(timeoutId);
-        throw error;
     }
-}
-
-function decodeXmlText(value) {
-    if (value === undefined) return undefined;
-    return value
-        .replace(/&#x([\da-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-        .replace(/&#(\d+);/g, (_, decimal) => String.fromCodePoint(parseInt(decimal, 10)))
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">")
-        .replace(/&quot;/g, '"')
-        .replace(/&apos;/g, "'")
-        .replace(/&amp;/g, "&");
-}
-
-function getXmlTagValue(xml, tagName) {
-    if (!xml || typeof xml !== "string") return undefined;
-    const match = xml.match(
-        new RegExp(`<${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tagName}>`, "i")
-    );
-    return match ? decodeXmlText(match[1].trim()) : undefined;
-}
-
-function parseXmlError(text) {
-    if (!text || typeof text !== "string" || !text.trimStart().startsWith("<")) {
-        return undefined;
-    }
-
-    const code = getXmlTagValue(text, "Code");
-    const message = getXmlTagValue(text, "Message");
-    const requestId = getXmlTagValue(text, "RequestId") ||
-        getXmlTagValue(text, "RequestID");
-
-    if (!code && !message && !requestId) return undefined;
-    return { code, message, requestId };
 }
 
 async function parseResponseData(response) {
@@ -530,6 +473,14 @@ async function parseResponseData(response) {
     try {
         return JSON.parse(text);
     } catch {
+        const contentType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+        if (contentType !== "text/html" && text.trimStart().startsWith("<")) {
+            try {
+                return xmlToObject(text);
+            } catch {
+                // Preserve the original body when XML conversion fails.
+            }
+        }
         return text;
     }
 }
