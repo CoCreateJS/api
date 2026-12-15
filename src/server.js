@@ -124,18 +124,20 @@ export async function send(data, parentContext = null) {
 
 /**
  * Retrieves and evaluates a webhook definition using the HTTP request context.
+ * @param {import('node:http').IncomingMessage} request - Original inbound request with buffered rawBody.
+ * @param {import('node:http').ServerResponse} response - Original outbound HTTP response.
+ * @param {URL} requestUrl - Native URL instance parsed by the HTTP boundary.
+ * @returns {Promise<void>}
  */
-export async function webhook(req, res, requestContext = {}) {
+export async function webhook(request, response, requestUrl) {
     try {
-        const protocol = req.headers[':scheme'] ?? (req.socket?.encrypted ? 'https' : 'http');
-        const url = new URL(req.url, `${protocol}://${req.headers.host}`);
-        const host = url.hostname;
-        const organizationId = requestContext.organizationId ?? await db.getOrganizationId({ host });
+        const host = requestUrl.hostname;
+        const organizationId = await db.getOrganizationId({ host });
         if (!organizationId) {
-            res.statusCode = 404;
-            return res.end();
+            response.statusCode = 404;
+            return response.end();
         }
-        const path = url.pathname.slice('/webhooks/'.length);
+        const path = requestUrl.pathname.slice('/webhooks/'.length);
         const webhookResponse = await db.execute({
             execute: 'db.object.read',
             array: 'webhooks',
@@ -145,8 +147,8 @@ export async function webhook(req, res, requestContext = {}) {
         });
         const webhookConfig = webhookResponse?.object?.[0];
         if (!webhookConfig) {
-            res.statusCode = 404;
-            return res.end();
+            response.statusCode = 404;
+            return response.end();
         }
 
         let apiConfig;
@@ -160,8 +162,8 @@ export async function webhook(req, res, requestContext = {}) {
             });
             apiConfig = apiResponse?.object?.[0];
             if (!apiConfig) {
-                res.statusCode = 404;
-                return res.end();
+                response.statusCode = 404;
+                return response.end();
             }
         }
 
@@ -170,18 +172,17 @@ export async function webhook(req, res, requestContext = {}) {
             payload: { organizationId, host },
             scope: {
                 apiConfig,
-                request: req,
-                response: res,
-                rawBody: requestContext.rawBody,
-                url
+                request,
+                response,
+                requestUrl
             }
         });
 
-        if (!res.writableEnded && !res.destroyed) res.end();
+        if (!response.writableEnded && !response.destroyed) response.end();
     } catch (error) {
-        if (!res.writableEnded && !res.destroyed) {
-            if (!res.headersSent) res.statusCode = 500;
-            res.end();
+        if (!response.writableEnded && !response.destroyed) {
+            if (!response.headersSent) response.statusCode = 500;
+            response.end();
         }
     }
 }
