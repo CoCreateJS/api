@@ -50,7 +50,7 @@ const result = await gateway.send({
             <h2 id="api-functions">Server interface</h2>
             <p><code>init(server)</code> binds server services. The returned interface provides <code>send(data, parentContext)</code>, <code>getApiConfig(data, name)</code> and <code>webhook(request, response, requestUrl)</code>.</p>
             <h2 id="api-client">Client integration</h2>
-            <p>Use CoCreate Elements data-key and generic Send to dispatch API execution payloads. The API package has no browser implementation or direct runtime dependencies.</p>
+            <p>Use CoCreate Elements data-prefix and generic Send to dispatch API execution payloads. The API package has no browser implementation or direct runtime dependencies.</p>
             <h2 id="api-webhooks">Webhooks</h2>
             <p>Inbound webhooks resolve enabled configuration by organization and path and evaluate it with the original HTTP request and response in scope. Authentication and signature verification are defined by the configured execution logic.</p>
             <p><a href="https://github.com/CoCreateJS/api">Source and complete README</a></p>

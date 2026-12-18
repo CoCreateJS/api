@@ -39,7 +39,7 @@ The execution payload is returned and delivered through `server.send`. Execution
 
 ## Client integration
 
-Client applications use the generic CoCreate Elements `data-key` and Send mechanisms to assemble and dispatch API execution payloads. This package no longer registers browser actions, provider-specific attributes or a client-side API interface.
+Client applications use the generic CoCreate Elements `data-prefix` and Send mechanisms to assemble and dispatch API execution payloads. This package no longer registers browser actions, provider-specific attributes or a client-side API interface.
 
 ## Webhooks
 
