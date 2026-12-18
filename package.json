@@ -28,9 +28,7 @@
     "access": "public"
   },
   "scripts": {
-    "start": "webpack --config webpack.config.js",
-    "build": "webpack --mode=production --config webpack.config.js",
-    "dev": "webpack --config webpack.config.js --watch"
+    "test": "node --test"
   },
   "repository": {
     "type": "git",
@@ -47,8 +45,5 @@
     "url": "https://github.com/sponsors/CoCreateJS"
   },
   "type": "module",
-  "main": "./src/index.js",
-  "devDependencies": {
-    "@cocreate/webpack": "^3.0.2"
-  }
+  "main": "./src/index.js"
 }
