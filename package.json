@@ -47,16 +47,7 @@
     "url": "https://github.com/sponsors/CoCreateJS"
   },
   "type": "module",
-  "main": "./src/server.js",
-  "browser": "./src/client.js",
-  "exports": {
-    ".": {
-      "node": "./src/server.js",
-      "deno": "./src/server.js",
-      "browser": "./src/client.js",
-      "default": "./src/server.js"
-    }
-  },
+  "main": "./src/index.js",
   "dependencies": {
     "@cocreate/evaluate": "^2.0.2",
     "@cocreate/actions": "^3.0.2",
