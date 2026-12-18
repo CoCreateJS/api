@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { init, send } from '../src/server.js';
+import { init, send } from '../src/index.js';
 import { init as initEvaluate } from '../../evaluate/src/server.js';
 
 async function fixture({ endpoint = null, provider = {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { init } from '../src/server.js';
+import { init } from '../src/index.js';
 import { init as initEvaluate } from '../../evaluate/src/server.js';
 
 test('webhook scope exposes the original request, response, and URL through Evaluate', async () => {
